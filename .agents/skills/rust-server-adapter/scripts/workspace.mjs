@@ -8,7 +8,7 @@ const providerFeatures = { serverCache: 'cache-', serverMq: 'mq-', serverStorage
 const serverSource = new URL('../assets/server/server/src/', import.meta.url);
 const serverFiles = ['.gitignore', 'Cargo.toml', 'server/Cargo.toml', 'server/README.md'];
 const sqliteFiles = [
-  '.gitignore', 'Cargo.toml', 'server/Cargo.toml', 'server/README.md',
+  'server/Cargo.toml', 'server/README.md',
   'server/src/sqlite.rs', 'server/src/sqlite/migration.rs',
 ];
 const baseDependencies = new Set([
@@ -39,7 +39,10 @@ const featureDependencies = {
   'storage-cos': ['opendal', 'futures-util', 'rustls'],
   'log-file': ['tracing-appender'],
 };
-const baseSources = ['server/src/main.rs', 'server/src/lib.rs', 'server/src/http_baseline.rs'];
+const baseSources = [
+  'server/src/main.rs', 'server/src/lib.rs', 'server/src/http_baseline.rs', 'server/src/rest.rs',
+  'server/src/locales/zh-CN.json', 'server/src/locales/en-US.json',
+];
 const featureSources = {
   graphql: ['server/src/graphql.rs'],
   websocket: ['server/src/websocket.rs'],

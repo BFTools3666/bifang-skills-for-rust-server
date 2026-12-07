@@ -1,18 +1,21 @@
 use std::{
+    collections::HashMap,
     env, io,
     num::NonZeroU32,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
 use axum::{
-    Json, Router,
+    Router,
+    body::{Body, HttpBody, to_bytes},
     extract::{MatchedPath, Request, State},
-    http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::Response,
 };
-use serde_json::json;
+use bifang_example_server::rest::{PROBLEM_JSON, problem};
+use serde_json::Value;
 use tower_http::{
     catch_panic::CatchPanicLayer,
     cors::CorsLayer,
@@ -23,8 +26,6 @@ use tracing_subscriber::{EnvFilter, fmt::writer::BoxMakeWriter};
 
 const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const X_LANG: HeaderName = HeaderName::from_static("x-lang");
-const X_HTTP_REQUEST: HeaderName = HeaderName::from_static("x-http-request");
-const X_AUTH_TOKEN: HeaderName = HeaderName::from_static("x-auth-token");
 const LOG_OUTPUT: &str = "console";
 const DEFAULT_DEV_CORS_ORIGINS: &str = "";
 
@@ -90,8 +91,146 @@ impl Logging {
     }
 }
 
-fn error_response(status: StatusCode, code: &'static str) -> Response {
-    (status, Json(json!({ "error": { "code": code } }))).into_response()
+const FALLBACK_LOCALE: &str = "zh-CN";
+/// Error bodies above this size are passed through untranslated.
+const MAX_LOCALIZED_ERROR_BYTES: u64 = 64 * 1024;
+
+/// The language negotiated for the current request, available to handlers as an extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Locale(pub(crate) &'static str);
+
+fn catalog(locale: &str) -> &'static HashMap<String, String> {
+    static ZH_CN: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("locales/zh-CN.json")).expect("valid zh-CN messages")
+    });
+    static EN_US: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("locales/en-US.json")).expect("valid en-US messages")
+    });
+    if locale == "en-US" { &EN_US } else { &ZH_CN }
+}
+
+/// Maps a language tag such as `zh`, `zh_CN` or `en-GB` to a supported locale.
+fn supported_locale(tag: &str) -> Option<&'static str> {
+    let primary = tag.trim().split(['-', '_']).next()?;
+    if primary.eq_ignore_ascii_case("zh") {
+        Some("zh-CN")
+    } else if primary.eq_ignore_ascii_case("en") {
+        Some("en-US")
+    } else {
+        None
+    }
+}
+
+/// `X-Lang` wins; otherwise the highest-weighted supported `Accept-Language` range.
+fn negotiate_locale(headers: &HeaderMap) -> &'static str {
+    if let Some(locale) = headers
+        .get(X_LANG)
+        .and_then(|value| value.to_str().ok())
+        .and_then(supported_locale)
+    {
+        return locale;
+    }
+    let mut ranges: Vec<(f32, &str)> = headers
+        .get_all(header::ACCEPT_LANGUAGE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|range| {
+            let mut parts = range.split(';');
+            let tag = parts.next()?.trim();
+            let weight = match parts.find_map(|part| part.trim().strip_prefix("q=")) {
+                Some(weight) => weight.trim().parse::<f32>().ok()?,
+                None => 1.0,
+            };
+            (weight > 0.0).then_some((weight, tag))
+        })
+        .collect();
+    // A stable sort keeps the client's order among equal weights.
+    ranges.sort_by(|left, right| right.0.total_cmp(&left.0));
+    ranges
+        .into_iter()
+        .find_map(|(_, tag)| supported_locale(tag))
+        .unwrap_or(FALLBACK_LOCALE)
+}
+
+/// Completes an RFC 9457 problem: localized `detail` when it is missing or equals `code`,
+/// plus `instance` and the `request_id` extension member.
+fn localize_problem(body: &mut Value, locale: &str, request_id: &str, path: &str) -> bool {
+    let Some(code) = body["code"].as_str().map(str::to_owned) else {
+        return false;
+    };
+    let untranslated = body["detail"]
+        .as_str()
+        .is_none_or(|detail| detail.is_empty() || detail == code);
+    if let (true, Some(detail)) = (untranslated, catalog(locale).get(&code)) {
+        body["detail"] = Value::String(detail.clone());
+    }
+    if body.get("instance").is_none() {
+        body["instance"] = Value::String(path.to_owned());
+    }
+    body["request_id"] = Value::String(request_id.to_owned());
+    true
+}
+
+/// Negotiates the request language, completes Problem Details and marks the response language.
+async fn localize(mut request: Request, next: Next) -> Response {
+    let locale = negotiate_locale(request.headers());
+    let request_id = request
+        .headers()
+        .get(X_REQUEST_ID)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let path = request.uri().path().to_owned();
+    request.extensions_mut().insert(Locale(locale));
+    let mut response = next.run(request).await;
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|value| value.as_bytes().starts_with(PROBLEM_JSON.as_bytes()));
+    let bounded = response
+        .body()
+        .size_hint()
+        .upper()
+        .is_some_and(|size| size <= MAX_LOCALIZED_ERROR_BYTES);
+    if (response.status().is_client_error() || response.status().is_server_error())
+        && json
+        && bounded
+    {
+        let (mut parts, body) = response.into_parts();
+        let bytes = to_bytes(body, MAX_LOCALIZED_ERROR_BYTES as usize)
+            .await
+            .unwrap_or_default();
+        let localized = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|mut value| {
+                localize_problem(&mut value, locale, &request_id, &path).then_some(value)
+            });
+        let body = match localized {
+            Some(value) => {
+                parts.headers.remove(header::CONTENT_LENGTH);
+                Body::from(value.to_string())
+            }
+            None => Body::from(bytes),
+        };
+        response = Response::from_parts(parts, body);
+    }
+    let unauthorized = response.status() == StatusCode::UNAUTHORIZED;
+    let headers = response.headers_mut();
+    if unauthorized {
+        // RFC 9110 §15.5.2 requires a challenge on every 401.
+        headers
+            .entry(header::WWW_AUTHENTICATE)
+            .or_insert(HeaderValue::from_static("Bearer"));
+    }
+    headers
+        .entry(header::CONTENT_LANGUAGE)
+        .or_insert(HeaderValue::from_static(locale));
+    headers.append(
+        header::VARY,
+        HeaderValue::from_static("x-lang, accept-language"),
+    );
+    response
 }
 
 fn with_request_layers(router: Router) -> Router {
@@ -125,7 +264,12 @@ fn with_request_layers(router: Router) -> Router {
     router
         .layer(middleware::map_response(
             |mut response: Response| async move {
-                response.headers_mut().remove(X_REQUEST_ID);
+                let headers = response.headers_mut();
+                headers.remove(X_REQUEST_ID);
+                headers.insert(
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                );
                 response
             },
         ))
@@ -163,11 +307,11 @@ async fn limit_requests(State(rate): State<RateLimit>, request: Request, next: N
             allowed
         }
         Err(_) => {
-            return error_response(StatusCode::SERVICE_UNAVAILABLE, "rate_limiter_unavailable");
+            return problem(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
         }
     };
     if !allowed {
-        let mut response = error_response(StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+        let mut response = problem(StatusCode::TOO_MANY_REQUESTS, "too_many_requests");
         response
             .headers_mut()
             .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
@@ -219,12 +363,18 @@ fn cors(allowed: Vec<HeaderValue>) -> CorsLayer {
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            header::ACCEPT_LANGUAGE,
             X_REQUEST_ID,
             X_LANG,
-            X_HTTP_REQUEST,
-            X_AUTH_TOKEN,
         ])
-        .expose_headers([X_REQUEST_ID])
+        .expose_headers([
+            X_REQUEST_ID,
+            header::CONTENT_LANGUAGE,
+            header::LINK,
+            header::LOCATION,
+            header::RETRY_AFTER,
+            header::WWW_AUTHENTICATE,
+        ])
 }
 
 #[cfg(feature = "graphql-subscription")]
@@ -269,9 +419,9 @@ impl SubscriptionOrigins {
 
 pub(crate) fn configure(router: Router) -> Result<Router, Box<dyn std::error::Error>> {
     let mut router = router
-        .fallback(|| async { error_response(StatusCode::NOT_FOUND, "not_found") })
+        .fallback(|| async { problem(StatusCode::NOT_FOUND, "route_not_found") })
         .method_not_allowed_fallback(|| async {
-            error_response(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+            problem(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
         });
     match env::var("BIFANG_RATE_LIMIT_PER_SECOND") {
         Ok(value) => {
@@ -302,20 +452,144 @@ pub(crate) fn configure(router: Router) -> Result<Router, Box<dyn std::error::Er
     if !origins.is_empty() {
         router = router.layer(cors(origins));
     }
-    Ok(with_request_layers(router.layer(CatchPanicLayer::custom(
-        |_| error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
-    ))))
+    Ok(with_request_layers(
+        router
+            .layer(CatchPanicLayer::custom(|_| {
+                problem(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+            }))
+            .layer(middleware::from_fn(localize)),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Router, X_REQUEST_ID, with_request_layers};
+    use super::{
+        Locale, Router, X_REQUEST_ID, catalog, configure, negotiate_locale, problem,
+        with_request_layers,
+    };
     use axum::{
+        Extension, Json,
         body::{Body, to_bytes},
-        http::{HeaderMap, HeaderValue, Request},
+        http::{HeaderMap, HeaderValue, Request, StatusCode, header},
+        response::IntoResponse,
         routing::get,
     };
+    use serde_json::{Value, json};
     use tower::ServiceExt;
+
+    fn languages(x_lang: Option<&str>, accept: Option<&str>) -> &'static str {
+        let mut headers = HeaderMap::new();
+        if let Some(value) = x_lang {
+            headers.insert(
+                "x-lang",
+                HeaderValue::from_str(value).expect("valid header"),
+            );
+        }
+        if let Some(value) = accept {
+            headers.insert(
+                header::ACCEPT_LANGUAGE,
+                HeaderValue::from_str(value).expect("valid header"),
+            );
+        }
+        negotiate_locale(&headers)
+    }
+
+    #[test]
+    fn x_lang_wins_then_accept_language_weights_then_fallback() {
+        assert_eq!(languages(Some("en"), Some("zh-CN")), "en-US");
+        assert_eq!(languages(Some("zh_CN"), None), "zh-CN");
+        assert_eq!(
+            languages(Some("fr"), Some("fr, en-GB;q=0.8, zh;q=0.5")),
+            "en-US"
+        );
+        assert_eq!(languages(None, Some("en;q=0, zh-TW;q=0.4")), "zh-CN");
+        assert_eq!(languages(None, Some("de, *;q=0.1")), "zh-CN");
+        assert_eq!(languages(None, None), "zh-CN");
+    }
+
+    #[test]
+    fn message_catalogs_cover_the_same_codes() {
+        let mut chinese: Vec<_> = catalog("zh-CN").keys().collect();
+        let mut english: Vec<_> = catalog("en-US").keys().collect();
+        chinese.sort();
+        english.sort();
+        assert_eq!(chinese, english);
+    }
+
+    async fn call(router: Router, uri: &str, x_lang: &str) -> (axum::http::response::Parts, Value) {
+        let response = configure(router)
+            .expect("configure router")
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header("x-lang", x_lang)
+                    .body(Body::empty())
+                    .expect("valid request"),
+            )
+            .await
+            .expect("call router");
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, 64 * 1024).await.expect("read body");
+        (parts, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn errors_are_problem_details_in_the_request_language() {
+        let (parts, body) = call(Router::new(), "/missing", "en").await;
+        assert_eq!(parts.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            parts.headers[header::CONTENT_TYPE],
+            "application/problem+json"
+        );
+        assert_eq!(parts.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(parts.headers[header::CONTENT_LANGUAGE], "en-US");
+        assert!(
+            parts
+                .headers
+                .get_all(header::VARY)
+                .iter()
+                .any(|value| value == "x-lang, accept-language")
+        );
+        let request_id = parts.headers[&X_REQUEST_ID].to_str().expect("ASCII ID");
+        assert_eq!(
+            body,
+            json!({
+                "type": "about:blank",
+                "title": "Not Found",
+                "status": 404,
+                "detail": "The requested endpoint does not exist",
+                "instance": "/missing",
+                "code": "route_not_found",
+                "request_id": request_id,
+            })
+        );
+
+        let (_, chinese) = call(Router::new(), "/missing", "zh").await;
+        assert_eq!(chinese["detail"], "请求的接口不存在");
+    }
+
+    #[tokio::test]
+    async fn explicit_details_and_successful_bodies_are_left_alone() {
+        let router = Router::new()
+            .route("/conflict", get(|| async {
+                let mut response = problem(StatusCode::CONFLICT, "conflict");
+                *response.body_mut() = Body::from(json!({
+                    "type": "about:blank", "title": "Conflict", "status": 409, "code": "conflict", "detail": "名称已被占用",
+                }).to_string());
+                response
+            }))
+            .route("/private", get(|| async { problem(StatusCode::UNAUTHORIZED, "unauthorized") }))
+            .route("/locale", get(|Extension(Locale(locale)): Extension<Locale>| async move {
+                Json(json!({ "locale": locale })).into_response()
+            }));
+        let (_, conflict) = call(router.clone(), "/conflict", "en").await;
+        assert_eq!(conflict["detail"], "名称已被占用");
+        let (parts, _) = call(router.clone(), "/private", "en").await;
+        assert_eq!(parts.headers[header::WWW_AUTHENTICATE], "Bearer");
+        let (parts, body) = call(router, "/locale", "en").await;
+        assert_eq!(parts.status, StatusCode::OK);
+        assert_eq!(body, json!({ "locale": "en-US" }));
+    }
 
     #[tokio::test]
     async fn response_id_matches_the_server_id_seen_by_the_handler() {

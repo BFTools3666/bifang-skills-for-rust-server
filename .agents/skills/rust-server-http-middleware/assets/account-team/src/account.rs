@@ -8,20 +8,21 @@ use std::{
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
-    Json, Router,
+    Router,
     extract::{FromRequestParts, State},
     http::{HeaderMap, header::AUTHORIZATION, request::Parts},
+    response::Response,
     routing::{get, post, put},
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::{Executor, Sqlite, SqlitePool, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
-    ApiError, ApiJson, AppState, empty, ok, team,
+    ApiError, ApiJson, AppState, created, no_content, ok, team,
     verification::{Purpose, consume, normalize_email},
 };
 
@@ -269,9 +270,8 @@ pub(crate) fn routes() -> Router<AppState> {
 
 async fn register(
     State(state): State<AppState>,
-    headers: HeaderMap,
     ApiJson(request): ApiJson<Register>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if request
         .code_type
         .as_deref()
@@ -322,14 +322,13 @@ async fn register(
     team::create_personal_team(&mut tx, &id, display_name).await?;
     let account = load_account(&mut *tx, &id).await?;
     tx.commit().await?;
-    Ok(ok(&headers, "account", account))
+    Ok(created(account))
 }
 
 async fn login(
     State(state): State<AppState>,
-    headers: HeaderMap,
     ApiJson(request): ApiJson<Login>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let identity = request.account.trim();
     if identity.is_empty() {
         return Err(ApiError::Unauthorized);
@@ -385,18 +384,13 @@ async fn login(
     .await?;
     let account = load_account(&mut *tx, &id).await?;
     tx.commit().await?;
-    Ok(ok(
-        &headers,
-        "auth.token",
-        json!({"token": pair, "account": account}),
-    ))
+    Ok(ok(json!({"token": pair, "account": account})))
 }
 
 async fn refresh(
     State(state): State<AppState>,
-    headers: HeaderMap,
     ApiJson(request): ApiJson<Refresh>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let claims = state
         .jwt
         .read(&request.refresh_token, TokenPurpose::Refresh)?;
@@ -424,11 +418,7 @@ async fn refresh(
     }
     let account = load_account(&mut *tx, &claims.sub).await?;
     tx.commit().await?;
-    Ok(ok(
-        &headers,
-        "auth.token",
-        json!({"token": pair, "account": account}),
-    ))
+    Ok(ok(json!({"token": pair, "account": account})))
 }
 
 pub(crate) struct Session(Claims);
@@ -502,25 +492,16 @@ pub async fn authenticate_request(
     })
 }
 
-async fn profile(
-    State(state): State<AppState>,
-    session: Session,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+async fn profile(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
     let account = load_account(&state.db, session.account_id()).await?;
     let org = team::personal_team(&state.db, session.account_id()).await?;
-    Ok(ok(
-        &headers,
-        "account",
-        json!({"account": account, "org": org}),
-    ))
+    Ok(ok(json!({"account": account, "org": org})))
 }
 
 async fn logout(
     State(state): State<AppState>,
     Session(claims): Session,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let result = sqlx::query(
         "UPDATE accounts SET token_version = token_version + 1, updated_at = unixepoch()
@@ -535,15 +516,14 @@ async fn logout(
     }
     clear_sessions(&mut tx, &claims.sub).await?;
     tx.commit().await?;
-    Ok(empty(&headers))
+    Ok(no_content())
 }
 
 async fn change_password(
     State(state): State<AppState>,
     Session(claims): Session,
-    headers: HeaderMap,
     ApiJson(request): ApiJson<ChangePassword>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let password_hash = sqlx::query_scalar::<_, String>(
         "SELECT password_hash FROM accounts WHERE id = ? AND enabled = 1 AND token_version = ?",
     )
@@ -571,14 +551,13 @@ async fn change_password(
     }
     clear_sessions(&mut tx, &claims.sub).await?;
     tx.commit().await?;
-    Ok(empty(&headers))
+    Ok(no_content())
 }
 
 async fn reset_password(
     State(state): State<AppState>,
-    headers: HeaderMap,
     ApiJson(request): ApiJson<ResetPassword>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if request.target_type != "email" {
         return Err(ApiError::BadRequest);
     }
@@ -597,7 +576,7 @@ async fn reset_password(
     .ok_or(ApiError::BadRequest)?;
     clear_sessions(&mut tx, &id).await?;
     tx.commit().await?;
-    Ok(empty(&headers))
+    Ok(no_content())
 }
 
 async fn verify_code(
@@ -688,6 +667,13 @@ mod tests {
         }
     }
 
+    async fn json_body(response: Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
     fn bearer(token: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -759,41 +745,31 @@ mod tests {
         let login_on_device = || {
             login(
                 State(state.clone()),
-                HeaderMap::new(),
                 ApiJson(Login {
                     account: "demo".to_owned(),
                     password: password.to_owned(),
                 }),
             )
         };
-        let first_device = login_on_device().await.unwrap();
-        let second_device = login(
-            State(state.clone()),
-            HeaderMap::new(),
-            ApiJson(Login {
-                account: "  Demo@Example.Com  ".to_owned(),
-                password: password.to_owned(),
-            }),
+        let first_device = json_body(login_on_device().await.unwrap()).await;
+        let second_device = json_body(
+            login(
+                State(state.clone()),
+                ApiJson(Login {
+                    account: "  Demo@Example.Com  ".to_owned(),
+                    password: password.to_owned(),
+                }),
+            )
+            .await
+            .unwrap(),
         )
-        .await
-        .unwrap();
-        let original_refresh = first_device["data"]["token"]["refresh_token"]
-            .as_str()
-            .unwrap();
-        let access = bearer(
-            first_device["data"]["token"]["access_token"]
-                .as_str()
-                .unwrap(),
-        );
-        let second_access = bearer(
-            second_device["data"]["token"]["access_token"]
-                .as_str()
-                .unwrap(),
-        );
+        .await;
+        let original_refresh = first_device["token"]["refresh_token"].as_str().unwrap();
+        let access = bearer(first_device["token"]["access_token"].as_str().unwrap());
+        let second_access = bearer(second_device["token"]["access_token"].as_str().unwrap());
         let refresh_on_device = |refresh_token: &str| {
             refresh(
                 State(state.clone()),
-                HeaderMap::new(),
                 ApiJson(Refresh {
                     refresh_token: refresh_token.to_owned(),
                 }),
@@ -805,11 +781,11 @@ mod tests {
         );
         let new_pair = match (left, right) {
             (Ok(pair), Err(ApiError::Unauthorized)) | (Err(ApiError::Unauthorized), Ok(pair)) => {
-                pair
+                json_body(pair).await
             }
             _ => panic!("expected exactly one accepting refresh"),
         };
-        let rotated_refresh = new_pair["data"]["token"]["refresh_token"].as_str().unwrap();
+        let rotated_refresh = new_pair["token"]["refresh_token"].as_str().unwrap();
         let caller = authenticate_request(&state.db, &state.jwt, &second_access)
             .await
             .unwrap();
@@ -818,10 +794,8 @@ mod tests {
             .await
             .unwrap();
         let logout_session = session(&state.db, &state.jwt, &access).await.unwrap();
-        let response = logout(State(state.clone()), logout_session, access)
-            .await
-            .unwrap();
-        assert_eq!(response["model"], "empty");
+        let response = logout(State(state.clone()), logout_session).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
         assert_eq!(
             authenticate_request(&state.db, &state.jwt, &second_access).await,
             Err(ApiError::Unauthorized)

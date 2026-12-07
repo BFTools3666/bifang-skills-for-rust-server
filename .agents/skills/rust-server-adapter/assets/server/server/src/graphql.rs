@@ -70,8 +70,23 @@ pub(super) fn router() -> Router {
     let router = Router::new().route(
         PATH,
         post(
-            |State(schema): State<ServerSchema>, Json(request): Json<Request>| async move {
-                GraphQLResponse::from(schema.execute(request).await)
+            |State(schema): State<ServerSchema>,
+             headers: axum::http::HeaderMap,
+             Json(request): Json<Request>| async move {
+                let mut response = schema.execute(request).await;
+                // Errors carry the same correlation ID as REST Problem Details.
+                if let Some(id) = headers
+                    .get("x-request-id")
+                    .and_then(|value| value.to_str().ok())
+                {
+                    for error in &mut response.errors {
+                        error
+                            .extensions
+                            .get_or_insert_with(Default::default)
+                            .set("request_id", id);
+                    }
+                }
+                GraphQLResponse::from(response)
             },
         ),
     );

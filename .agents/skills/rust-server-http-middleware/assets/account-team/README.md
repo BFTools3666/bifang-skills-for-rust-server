@@ -6,7 +6,7 @@
 
 1. 将本目录复制到下游业务库目录，按 Workspace 组织方式作为成员使用，由服务 crate 路径依赖 `bifang-reference-account-team`。需要邮件投递时为该依赖启用 `smtp` feature。保留同一 SQLite 连接池，启用每个连接的外键检查，按实际部署确定写入超时和并发。
 2. 首次使用隔离 SQLite 时运行 `migrate(&pool).await?`。复用有业务表的数据库时，将 `migrations/` 纳入项目已确认的迁移顺序，核对表名和版本号冲突。这个示例使用 SQLx，使用 SeaORM 管理连接的 SQLite 项目可传入 `get_sqlite_connection_pool().clone()`。
-3. 从部署环境读取两个独立随机密钥。JWT 签发使用 `JwtSettings::new`，验证码使用随机 32 字节密钥。配置 `SmtpDelivery` 或现有 `Delivery`，把 `router(pool, jwt, verification_key, delivery)?` 合并进现有 Axum 路由。继续使用宿主的日志脱敏、共享限流和 OpenAPI/Scalar 接线。为登录、发码和找回配置上游限流，避免账号枚举和无界密码散列并发。
+3. 从部署环境读取两个独立随机密钥。JWT 签发使用 `JwtSettings::new`，验证码使用随机 32 字节密钥。配置 `SmtpDelivery` 或现有 `Delivery`，把 `router(pool, jwt, verification_key, delivery)?` 合并进现有 Axum 路由。继续使用宿主的日志脱敏、共享限流和 OpenAPI/Scalar 接线。响应遵循宿主的 HTTP 合同：成功直接返回资源，注册返回 `201`，写操作返回 `204`；团队列表用 `page`/`page_size` 页码分页，返回 `{items,page,page_size,total_size,total_pages}` 并带 `Link` 头。错误为 RFC 9457 `application/problem+json`，`detail` 先填 snake_case 错误码，由宿主的语言中间件按 `X-Lang`/`Accept-Language` 翻译并补上 `instance` 与 `request_id`。为登录、发码和找回配置上游限流，避免账号枚举和无界密码散列并发。
 4. 使用 `SmtpSecurity::ImplicitTls` 或 `SmtpSecurity::StartTls`。应用从部署环境读主机、端口、发件方和成对配置的可选账号密码。SMTP 发送失败有界处理。HTTP 响应持续省略验证码，本地联调通过测试投递器捕获验证码。真实邮件使用受控账号和收件地址验证，不记录验证码、令牌、密码或完整投递凭据。
 
 其他业务路由可用 `authenticate_request(&pool, &jwt, &headers).await?` 得到当前账号，资源归属、团队范围和业务动作仍由实际读写路径校验。找回邮件在进程内投递，进程中断时由用户在限额允许后重发。需要持久投递时沿用项目的可靠投递任务。
@@ -19,10 +19,10 @@
 
 ## 本地验证
 
-在本目录执行以下验证。测试使用隔离 SQLite 和测试投递器。
+在本目录执行以下验证。测试使用隔离 SQLite 和测试投递器；接入下游后由 Workspace 的 Cargo.lock 锁定依赖。
 
 ```sh
 cargo fmt --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked --all-features
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-features
 ```

@@ -82,6 +82,11 @@ async fn call(
         .expect("run Axum request");
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let actual = response.status();
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .map(|value| value.to_str().expect("ASCII content type").to_owned())
+        .unwrap_or_default();
     let bytes = to_bytes(response.into_body(), 64 * 1024)
         .await
         .expect("collect response");
@@ -91,10 +96,17 @@ async fn call(
         "{path}: {}",
         String::from_utf8_lossy(&bytes)
     );
-    if bytes.is_empty() {
+    if status == StatusCode::NO_CONTENT {
+        assert!(bytes.is_empty(), "{path}: 204 must not carry a body");
         return Value::Null;
     }
-    serde_json::from_slice(&bytes).expect("response is JSON")
+    let body: Value = serde_json::from_slice(&bytes).expect("response is JSON");
+    if status.is_client_error() || status.is_server_error() {
+        assert_eq!(content_type, "application/problem+json", "{path}");
+        assert_eq!(body["status"], status.as_u16(), "{path}");
+        assert!(body["code"].is_string(), "{path}: problem code");
+    }
+    body
 }
 
 async fn send_code(app: &Router, email: &str, scene: &str) -> Value {
@@ -107,8 +119,7 @@ async fn send_code(app: &Router, email: &str, scene: &str) -> Value {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(receipt["model"], "verification.code");
-    assert!(receipt["data"].get("code").is_none());
+    assert!(receipt.get("code").is_none());
     receipt
 }
 
@@ -120,14 +131,11 @@ async fn signup(app: &Router, delivery: &TestDelivery, email: &str) -> String {
         &format!("{AUTH}/register"),
         None,
         json!({"email":email,"password":PASSWORD,"code":delivery.code(email)}),
-        StatusCode::OK,
+        StatusCode::CREATED,
     )
     .await;
-    assert_eq!(account["data"]["email"], email);
-    account["data"]["id"]
-        .as_str()
-        .expect("account id")
-        .to_owned()
+    assert_eq!(account["email"], email);
+    account["id"].as_str().expect("account id").to_owned()
 }
 
 async fn login(app: &Router, email: &str, password: &str) -> Value {
@@ -139,7 +147,7 @@ async fn login(app: &Router, email: &str, password: &str) -> Value {
         json!({"account":email,"password":password}),
         StatusCode::OK,
     )
-    .await["data"]["token"]
+    .await["token"]
         .clone()
 }
 
@@ -164,8 +172,8 @@ async fn account_refresh_logout_and_reset_use_current_durable_state() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(profile["data"]["account"]["id"], account_id);
-    assert!(profile["data"]["org"]["id"].is_string());
+    assert_eq!(profile["account"]["id"], account_id);
+    assert!(profile["org"]["id"].is_string());
     let refresh_path = format!("{AUTH}/refresh");
     let refresh = json!({"refresh_token": first["refresh_token"]});
     let refreshed = call(
@@ -186,14 +194,14 @@ async fn account_refresh_logout_and_reset_use_current_durable_state() {
         StatusCode::UNAUTHORIZED,
     )
     .await;
-    let refreshed = &refreshed["data"]["token"];
+    let refreshed = &refreshed["token"];
     call(
         &app,
         Method::POST,
         &format!("{AUTH}/logout"),
         Some(access(refreshed)),
         Value::Null,
-        StatusCode::OK,
+        StatusCode::NO_CONTENT,
     )
     .await;
     for token in [&first, &second, refreshed] {
@@ -212,7 +220,7 @@ async fn account_refresh_logout_and_reset_use_current_durable_state() {
     let ready = send_code(&app, email, "reset_password").await;
     let unknown = send_code(&app, "missing@example.test", "reset_password").await;
     for field in ["target", "mock", "scene", "expires_in", "resend_after"] {
-        assert_eq!(ready["data"][field], unknown["data"][field]);
+        assert_eq!(ready[field], unknown[field]);
     }
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
@@ -230,7 +238,7 @@ async fn account_refresh_logout_and_reset_use_current_durable_state() {
         &reset_path,
         None,
         reset.clone(),
-        StatusCode::OK,
+        StatusCode::NO_CONTENT,
     )
     .await;
     call(
@@ -274,9 +282,7 @@ async fn team_membership_does_not_grant_permissions_and_role_revocation_takes_ef
         StatusCode::OK,
     )
     .await;
-    let org = context["data"]["current"]
-        .as_str()
-        .expect("default team id");
+    let org = context["current"].as_str().expect("default team id");
     let members = format!("{TEAMS}/members?organizationId={org}");
     let roles = format!("{TEAMS}/roles?organizationId={org}");
     call(
@@ -297,14 +303,14 @@ async fn team_membership_does_not_grant_permissions_and_role_revocation_takes_ef
         StatusCode::OK,
     )
     .await;
-    let invite = &invite["data"];
+    let invite = &invite;
     call(
         &app,
         Method::POST,
         &format!("{TEAMS}/invitations/accept"),
         member_token,
         json!({"invitationId":invite["id"],"version":invite["version"]}),
-        StatusCode::OK,
+        StatusCode::NO_CONTENT,
     )
     .await;
     call(
@@ -325,7 +331,7 @@ async fn team_membership_does_not_grant_permissions_and_role_revocation_takes_ef
         StatusCode::OK,
     )
     .await;
-    let membership = membership_list["data"]["items"]
+    let membership = membership_list["items"]
         .as_array()
         .expect("members list")
         .iter()
@@ -337,7 +343,7 @@ async fn team_membership_does_not_grant_permissions_and_role_revocation_takes_ef
         &format!("{TEAMS}/roles"),
         owner_token,
         json!({"organizationId":org,"code":"reader","name":"Reader","codes":["team.members.read"]}),
-        StatusCode::OK,
+        StatusCode::NO_CONTENT,
     )
     .await;
     let role_list = call(
@@ -349,14 +355,14 @@ async fn team_membership_does_not_grant_permissions_and_role_revocation_takes_ef
         StatusCode::OK,
     )
     .await;
-    let role = role_list["data"]["items"]
+    let role = role_list["items"]
         .as_array()
         .expect("roles list")
         .iter()
         .find(|item| item["code"] == "reader")
         .expect("created role");
     call(&app, Method::PUT, &format!("{TEAMS}/members/roles"), owner_token,
-        json!({"organizationId":org,"memberId":membership["id"],"version":membership["version"],"roleIds":[role["id"]]}), StatusCode::OK).await;
+        json!({"organizationId":org,"memberId":membership["id"],"version":membership["version"],"roleIds":[role["id"]]}), StatusCode::NO_CONTENT).await;
     call(
         &app,
         Method::GET,
@@ -381,7 +387,7 @@ async fn team_membership_does_not_grant_permissions_and_role_revocation_takes_ef
         &format!("{TEAMS}/roles/remove"),
         owner_token,
         json!({"organizationId":org,"roleId":role["id"],"version":role["version"]}),
-        StatusCode::OK,
+        StatusCode::NO_CONTENT,
     )
     .await;
     call(

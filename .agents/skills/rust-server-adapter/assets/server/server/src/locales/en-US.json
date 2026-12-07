@@ -1,0 +1,16 @@
+{
+  "bad_request": "Invalid request parameters",
+  "unauthorized": "Authentication required",
+  "forbidden": "You are not allowed to perform this operation",
+  "not_found": "The requested resource does not exist",
+  "route_not_found": "The requested endpoint does not exist",
+  "method_not_allowed": "The request method is not supported",
+  "conflict": "The requested resource conflicts",
+  "payload_too_large": "Request payload is too large",
+  "unsupported_media_type": "Unsupported request content type",
+  "unprocessable_content": "The request cannot be accepted by business rules",
+  "validation_failed": "Some request fields are invalid",
+  "too_many_requests": "Too many requests, please try again later",
+  "internal_error": "Internal server error",
+  "service_unavailable": "The service is temporarily unavailable, please try again later"
+}

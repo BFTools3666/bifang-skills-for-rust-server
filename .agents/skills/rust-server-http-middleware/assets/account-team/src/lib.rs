@@ -10,12 +10,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use axum::extract::{FromRequest, Request};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::SqlitePool;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -86,19 +86,64 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for ApiJson<T> {
     }
 }
 
-fn request_id(headers: &HeaderMap) -> &str {
-    headers
-        .get("x-request-id")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
+/// `200` with the bare resource.
+pub(crate) fn ok(data: impl Serialize) -> Response {
+    Json(data).into_response()
 }
 
-pub(crate) fn ok(headers: &HeaderMap, model: &'static str, data: impl Serialize) -> Json<Value> {
-    Json(json!({ "model": model, "data": data, "request_id": request_id(headers) }))
+/// `201` with the newly created resource.
+pub(crate) fn created(data: impl Serialize) -> Response {
+    (StatusCode::CREATED, Json(data)).into_response()
 }
 
-pub(crate) fn empty(headers: &HeaderMap) -> Json<Value> {
-    Json(json!({ "model": "empty", "request_id": request_id(headers) }))
+/// `204` without a body.
+pub(crate) fn no_content() -> Response {
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// `200` page-mode list with RFC 8288 navigation links, matching the host `rest::page_response`.
+pub(crate) fn page(
+    uri: &Uri,
+    page: i64,
+    page_size: i64,
+    total: i64,
+    items: impl Serialize,
+) -> Response {
+    let total_pages = (total + page_size - 1) / page_size;
+    let target = |number: i64| {
+        let mut query: Vec<String> = uri
+            .query()
+            .unwrap_or_default()
+            .split('&')
+            .filter(|pair| !pair.is_empty() && !pair.starts_with("page="))
+            .map(str::to_owned)
+            .collect();
+        query.push(format!("page={number}"));
+        query.sort();
+        format!("<{}?{}>", uri.path(), query.join("&"))
+    };
+    let mut links = vec![format!("{}; rel=\"first\"", target(1))];
+    if page > 1 {
+        links.push(format!("{}; rel=\"prev\"", target(page - 1)));
+    }
+    if page < total_pages {
+        links.push(format!("{}; rel=\"next\"", target(page + 1)));
+    }
+    if total_pages > 0 {
+        links.push(format!("{}; rel=\"last\"", target(total_pages)));
+    }
+    let mut response = Json(json!({
+        "items": items,
+        "page": page,
+        "page_size": page_size,
+        "total_size": total,
+        "total_pages": total_pages,
+    }))
+    .into_response();
+    if let Ok(value) = HeaderValue::from_str(&links.join(", ")) {
+        response.headers_mut().insert(header::LINK, value);
+    }
+    response
 }
 
 /// An HTTP-safe error reported by the reference routes or their configuration.
@@ -125,12 +170,12 @@ pub enum ApiError {
 impl ApiError {
     fn details(self) -> (StatusCode, &'static str) {
         match self {
-            Self::BadRequest => (StatusCode::BAD_REQUEST, "invalid_request"),
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "authentication_required"),
-            Self::Forbidden => (StatusCode::FORBIDDEN, "permission_denied"),
+            Self::BadRequest => (StatusCode::BAD_REQUEST, "bad_request"),
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
-            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
         }
@@ -160,15 +205,20 @@ impl From<sqlx::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = self.details();
+        // RFC 9457 Problem Details; the host fills the localized detail, instance and request_id.
         let body = json!({
-            "model": "errors",
-            "errors": {
-                "model": "data.set",
-                "datas": [{ "model": "error", "code": code, "message": code }],
-                "total": 1,
-            }
+            "type": "about:blank",
+            "title": status.canonical_reason().unwrap_or("Error"),
+            "status": status.as_u16(),
+            "detail": code,
+            "code": code,
         });
-        let mut response = (status, Json(body)).into_response();
+        let mut response = (
+            status,
+            [(header::CONTENT_TYPE, "application/problem+json")],
+            body.to_string(),
+        )
+            .into_response();
         if status == StatusCode::UNAUTHORIZED {
             response
                 .headers_mut()

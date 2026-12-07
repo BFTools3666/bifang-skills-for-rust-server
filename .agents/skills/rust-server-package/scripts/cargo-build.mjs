@@ -1,22 +1,16 @@
-import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { locateServer } from '../../rust-server-adapter/scripts/workspace.mjs';
 
 const hostPlatform = { darwin: 'macos', linux: 'linux', win32: 'windows' }[process.platform];
-const rustArchitecture = { arm64: 'aarch64', x64: 'x86_64' }[process.arch];
-export const hostTarget = hostPlatform && rustArchitecture ? hostPlatform + '/' + process.arch : null;
+export const hostTarget = hostPlatform && ['arm64', 'x64'].includes(process.arch) ? hostPlatform + '/' + process.arch : null;
 
 export async function buildRoute({ root, skillResource }, profile) {
   if (!hostTarget) throw new Error('没有当前 Rust Server 宿主的构建入口');
   const server = locateServer(root);
   const { cwd, manifestPath, workspaceRoot, packageName, binary, version } = server;
-  const rustc = execFileSync('rustc', ['-vV'], { cwd, encoding: 'utf8', timeout: 30_000, windowsHide: true });
-  const triple = /^host: ([a-z0-9_-]+)\r?$/mu.exec(rustc)?.[1];
-  const system = process.platform === 'win32' ? 'windows' : process.platform;
-  if (!triple?.startsWith(rustArchitecture + '-') || !triple.split('-').includes(system)) {
-    throw new Error('Rust Server 构建需要与宿主系统和架构一致的 Rust 工具链');
-  }
+  const { resolveCargoDeviceTarget, rustHostTriple } = await import(skillResource('rust.core', 'scripts/cargo_device_config.mjs').href);
+  const triple = rustHostTriple(cwd);
   const { readDependencyLockPolicy } = await import(skillResource('rust.dependency-review',
     'scripts/project_lock_policy.mjs').href);
   const policy = readDependencyLockPolicy(workspaceRoot);
@@ -25,7 +19,6 @@ export async function buildRoute({ root, skillResource }, profile) {
   if (profile === 'release') args.push('--release');
   if (policy === 'tracked') args.push('--locked');
 
-  const { resolveCargoDeviceTarget } = await import(skillResource('rust.core', 'scripts/cargo_device_config.mjs').href);
   const artifactRoot = resolveCargoDeviceTarget({ projectRoot: workspaceRoot, manifestPath, buildDirectory: cwd, args });
   const projectPath = file => path.relative(root, file).split(path.sep).join('/');
   return {

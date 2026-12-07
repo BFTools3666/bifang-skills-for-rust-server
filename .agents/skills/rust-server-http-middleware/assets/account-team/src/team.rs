@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::Uri;
+use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -133,17 +134,19 @@ struct Command {
 struct Page {
     organization_id: Option<String>,
     page: Option<i64>,
-    size: Option<i64>,
+    #[serde(rename = "page_size")]
+    page_size: Option<i64>,
 }
 
 impl Page {
-    fn bounds(&self) -> Result<(i64, i64), ApiError> {
+    /// Returns `(page, page_size, offset)`; `page_size` defaults to 20 and is capped at 100.
+    fn bounds(&self) -> Result<(i64, i64, i64), ApiError> {
         let page = self.page.unwrap_or(1);
-        let size = self.size.unwrap_or(25);
-        if !(1..=100_000).contains(&page) || !(1..=100).contains(&size) {
+        let size = self.page_size.unwrap_or(20);
+        if !(1..=1_000_000).contains(&page) || !(1..=100).contains(&size) {
             return Err(ApiError::BadRequest);
         }
-        Ok((size, (page - 1) * size))
+        Ok((page, size, (page - 1) * size))
     }
 
     fn organization(&self) -> Result<&str, ApiError> {
@@ -404,11 +407,7 @@ async fn begin_write(
     Ok(tx)
 }
 
-async fn context(
-    State(state): State<AppState>,
-    session: Session,
-    headers: HeaderMap,
-) -> Result<Json<serde_json::Value>, ApiError> {
+async fn context(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
     let account = session.account_id();
     let mut tx = state.db.begin().await?;
     let selected: Option<String> =
@@ -450,8 +449,6 @@ async fn context(
         .ok_or(ApiError::Forbidden)?;
     tx.commit().await?;
     Ok(ok(
-        &headers,
-        "team.context",
         serde_json::json!({"current": current, "available": available}),
     ))
 }
@@ -460,8 +457,7 @@ async fn permissions(
     State(state): State<AppState>,
     session: Session,
     Path((org, subject)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let account = session.account_id();
     let mut tx = state.db.begin().await?;
     let actor = membership(&mut tx, &org, account).await?;
@@ -470,33 +466,27 @@ async fn permissions(
     }
     let permissions = grants(&mut tx, &actor.id).await?;
     tx.commit().await?;
-    Ok(ok(
-        &headers,
-        "team.permissions",
-        serde_json::json!({"permissions": permissions}),
-    ))
+    Ok(ok(serde_json::json!({"permissions": permissions})))
 }
 
 async fn switch(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let mut tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     membership(&mut tx, &command.organization_id, account).await?;
     select_team(&mut tx, &command.organization_id, account).await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 async fn rename(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let name = display_name(&command.name, 60)?;
     let mut tx = begin_write(&state, &session).await?;
     let account = session.account_id();
@@ -513,7 +503,7 @@ async fn rename(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 fn invitation_view(
@@ -547,9 +537,8 @@ fn timestamp() -> Result<i64, ApiError> {
 async fn invite(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let email = command.email.trim().to_ascii_lowercase();
     if email.len() > 254 || !email.contains('@') {
         return Err(ApiError::BadRequest);
@@ -604,15 +593,11 @@ async fn invite(
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(ok(
-        &headers,
-        "team.invitation",
-        invitation_view(
-            (row_id, org_id, name, target, row_version, expires_at),
-            status,
-            now,
-        ),
-    ))
+    Ok(ok(invitation_view(
+        (row_id, org_id, name, target, row_version, expires_at),
+        status,
+        now,
+    )))
 }
 
 async fn membership_capacity(db: &mut SqliteConnection, account: &str) -> Result<(), ApiError> {
@@ -631,9 +616,8 @@ async fn resolve_invitation(
     State(state): State<AppState>,
     session: Session,
     Path(action): Path<String>,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let next = match action.as_str() {
         "accept" => "accepted",
         "reject" => "rejected",
@@ -661,7 +645,7 @@ async fn resolve_invitation(
         && command.version >= 1
         && command.version.checked_add(1) == Some(current_version)
     {
-        return Ok(crate::empty(&headers));
+        return Ok(crate::no_content());
     }
     version(command.version, current_version)?;
     if status != "pending" || expires <= timestamp()? {
@@ -700,16 +684,16 @@ async fn resolve_invitation(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 async fn invitations(
     State(state): State<AppState>,
     session: Session,
     Query(page): Query<Page>,
-    headers: HeaderMap,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let (limit, offset) = page.bounds()?;
+    uri: Uri,
+) -> Result<Response, ApiError> {
+    let (number, limit, offset) = page.bounds()?;
     let account = session.account_id();
     let mut tx = state.db.begin().await?;
     let org = page.organization_id.as_deref();
@@ -746,21 +730,17 @@ async fn invitations(
             invitation_view((id, org, name, account, version, expires), status, now)
         })
         .collect();
-    Ok(ok(
-        &headers,
-        "team.invitations",
-        serde_json::json!({"items": entries, "total": total}),
-    ))
+    Ok(crate::page(&uri, number, limit, total, entries))
 }
 
 async fn members(
     State(state): State<AppState>,
     session: Session,
     Query(page): Query<Page>,
-    headers: HeaderMap,
-) -> Result<Json<serde_json::Value>, ApiError> {
+    uri: Uri,
+) -> Result<Response, ApiError> {
     let org = page.organization()?;
-    let (limit, offset) = page.bounds()?;
+    let (number, limit, offset) = page.bounds()?;
     let account = session.account_id();
     let mut tx = state.db.begin().await?;
     let (actor, grants) = authorize(&mut tx, org, account, "team.members.read").await?;
@@ -783,19 +763,14 @@ async fn members(
         entries.push(member_view(&mut tx, row, &actor, &grants).await?);
     }
     tx.commit().await?;
-    Ok(ok(
-        &headers,
-        "team.members",
-        serde_json::json!({"items": entries, "total": total}),
-    ))
+    Ok(crate::page(&uri, number, limit, total, entries))
 }
 
 async fn remove(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let mut tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
@@ -824,15 +799,14 @@ async fn remove(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 async fn rename_member(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let nickname = display_name(&command.nickname, 64)?;
     let mut tx = begin_write(&state, &session).await?;
     let account = session.account_id();
@@ -846,7 +820,7 @@ async fn rename_member(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 async fn attach_role(
@@ -971,10 +945,10 @@ async fn roles(
     State(state): State<AppState>,
     session: Session,
     Query(page): Query<Page>,
-    headers: HeaderMap,
-) -> Result<Json<serde_json::Value>, ApiError> {
+    uri: Uri,
+) -> Result<Response, ApiError> {
     let org = page.organization()?;
-    let (limit, offset) = page.bounds()?;
+    let (number, limit, offset) = page.bounds()?;
     let account = session.account_id();
     let mut tx = state.db.begin().await?;
     let (actor, grants) = authorize(&mut tx, org, account, "team.roles.read").await?;
@@ -1017,19 +991,14 @@ async fn roles(
         });
     }
     tx.commit().await?;
-    Ok(ok(
-        &headers,
-        "team.roles",
-        serde_json::json!({"items": entries, "total": total}),
-    ))
+    Ok(crate::page(&uri, number, limit, total, entries))
 }
 
 async fn create_role(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let name = display_name(&command.name, 60)?;
     let role_code = command.code.trim();
     let mut bytes = role_code.bytes();
@@ -1060,15 +1029,14 @@ async fn create_role(
     }
     insert_role(&mut tx, org, role_code, name, false, &permissions).await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 async fn update_role(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let name = display_name(&command.name, 60)?;
     let mut tx = begin_write(&state, &session).await?;
     let account = session.account_id();
@@ -1092,15 +1060,14 @@ async fn update_role(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 async fn delete_role(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let mut tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
@@ -1124,15 +1091,14 @@ async fn delete_role(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 async fn assign_roles(
     State(state): State<AppState>,
     session: Session,
-    headers: HeaderMap,
     Json(command): Json<Command>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let count = command.role_ids.len();
     if count > ROLES_LIMIT as usize {
         return Err(ApiError::BadRequest);
@@ -1181,7 +1147,7 @@ async fn assign_roles(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(crate::empty(&headers))
+    Ok(crate::no_content())
 }
 
 #[cfg(test)]

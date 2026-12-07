@@ -1,8 +1,0 @@
-/target/
-/Cargo.lock
-/server/data/
-/data/
-/logs/
-/server/logs/
-.env
-.env.local

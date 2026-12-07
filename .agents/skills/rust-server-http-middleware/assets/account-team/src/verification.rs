@@ -7,14 +7,13 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
+    Router,
     extract::{DefaultBodyLimit, State},
-    http::HeaderMap,
+    response::Response,
     routing::post,
 };
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::Sha256;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
@@ -149,9 +148,8 @@ pub(crate) fn normalize_email(input: &str) -> Result<String, ApiError> {
 
 async fn send(
     State(state): State<AppState>,
-    headers: HeaderMap,
     ApiJson(request): ApiJson<SendRequest>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if !request.target_type.trim().eq_ignore_ascii_case("email") {
         return Err(ApiError::BadRequest);
     }
@@ -192,7 +190,7 @@ async fn send(
             });
         }
     }
-    Ok(ok(&headers, "verification.code", receipt))
+    Ok(ok(receipt))
 }
 
 async fn reserve(state: &AppState, reservation: &Reservation, now: i64) -> Result<bool, ApiError> {

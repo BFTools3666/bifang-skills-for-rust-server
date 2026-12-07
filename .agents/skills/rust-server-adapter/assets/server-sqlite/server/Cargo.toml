@@ -68,3 +68,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 tower.workspace = true
+
+# rust-embed is not referenced directly: it enables debug-embed on Scalar's rust-embed.
+[package.metadata.cargo-machete]
+ignored = ["rust-embed"]

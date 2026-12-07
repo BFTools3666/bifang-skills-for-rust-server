@@ -1,0 +1,16 @@
+{
+  "bad_request": "请求参数不合法",
+  "unauthorized": "请先登录",
+  "forbidden": "没有权限执行该操作",
+  "not_found": "目标资源不存在",
+  "route_not_found": "请求的接口不存在",
+  "method_not_allowed": "请求方法不被支持",
+  "conflict": "目标资源存在冲突",
+  "payload_too_large": "请求内容过大",
+  "unsupported_media_type": "请求内容类型不受支持",
+  "unprocessable_content": "请求无法被业务规则接受",
+  "validation_failed": "请求字段未通过校验",
+  "too_many_requests": "请求过于频繁，请稍后再试",
+  "internal_error": "服务内部错误",
+  "service_unavailable": "服务暂不可用，请稍后再试"
+}
