@@ -6,8 +6,7 @@ const manifestPaths = ['Cargo.toml', 'server/Cargo.toml'];
 const serverFiles = ['.gitignore', 'Cargo.toml', 'Cargo.lock', 'server/Cargo.toml', 'server/src/main.rs', 'server/README.md'];
 const sqliteFiles = [
   '.gitignore', 'Cargo.toml', 'Cargo.lock', 'server/Cargo.toml', 'server/README.md',
-  'server/src/sqlite.rs', 'server/src/sqlite/migration.rs', 'server/src/sqlite/notes.rs',
-  'server/src/sqlite/notes/tests.rs', 'server/src/sqlite/persistence.rs',
+  'server/src/sqlite.rs', 'server/src/sqlite/migration.rs',
 ];
 const markerTable = /^[ \t]*\[package\.metadata\.bifang-harness\][ \t]*(?:#[^\r\n]*)?\r?\n([\s\S]*?)(?=^[ \t]*\[|$(?![\s\S]))/mu;
 const marker = /^[ \t]*adapter[ \t]*=[ \t]*(["'])rust-server\1[ \t]*(?:#[^\r\n]*)?\r?$/mu;
@@ -61,7 +60,7 @@ export function initialize({ root, identity, options }) {
       const startup = listening + '\n' + serve;
       if (!source.includes(startup)) throw new Error('Rust Server 模板缺少路由启动入口');
       source = 'mod sqlite;\n\n' + source.replace(startup, [
-        '    let router = app().merge(sqlite::routes().await?);',
+        '    let router = app().layer(axum::Extension(sqlite::connect().await?));',
         listening,
         '    axum::serve(listener, router)',
       ].join('\n'));

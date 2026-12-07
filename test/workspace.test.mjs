@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -25,11 +25,13 @@ test('Rust Server 创建仅在选择 SQLite 时写入 SeaORM 脚手架', t => {
   assert.equal(result.serverDatabase, 'sqlite');
   assert.equal(result.packageName, 'sqlite_demo_server');
   assert.equal(existsSync(path.join(root, sqliteEntry)), true);
-  assert.equal(existsSync(path.join(root, 'server/src/sqlite/migration.rs')), true);
+  assert.deepEqual(readdirSync(path.join(root, 'server/src/sqlite')), ['migration.rs']);
+  assert.match(read(root, sqliteEntry), /Migrator::up\(&database, None\)/u);
+  assert.match(read(root, 'server/src/sqlite/migration.rs'), /Vec::new\(\)/u);
   assert.match(read(root, '.gitignore'), /^\/server\/data\/$/mu);
   assert.match(read(root, 'Cargo.toml'), /^sea-orm-migration = .*"sqlx-sqlite"/mu);
   assert.match(read(root, 'Cargo.lock'), /^name = "sqlite_demo_server"$/mu);
-  assert.match(read(root, 'server/src/main.rs'), /app\(\)\.merge\(sqlite::routes\(\)\.await\?\)/u);
+  assert.match(read(root, 'server/src/main.rs'), /app\(\)\.layer\(axum::Extension\(sqlite::connect\(\)\.await\?\)\)/u);
   assert.equal(existsSync(path.join(root, 'server/data')), false);
 });
 

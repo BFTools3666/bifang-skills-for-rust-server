@@ -9,12 +9,10 @@ publish = false
 adapter = "rust-server"
 
 [dependencies]
-axum = { workspace = true, features = ["json"] }
+axum.workspace = true
 sea-orm.workspace = true
 sea-orm-migration.workspace = true
-serde.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
 
 [dev-dependencies]
-serde_json.workspace = true
 tower.workspace = true

@@ -1,13 +1,15 @@
 use std::error::Error;
 
-use axum::Router;
+use sea_orm::{ConnectOptions, Database, DatabaseConnection};
+use sea_orm_migration::MigratorTrait;
 
 mod migration;
-mod notes;
-mod persistence;
 
-pub(crate) async fn routes() -> Result<Router, Box<dyn Error>> {
+pub(crate) async fn connect() -> Result<DatabaseConnection, Box<dyn Error>> {
     std::fs::create_dir_all("data")?;
-    let notes = persistence::Notes::open("sqlite://data/notes.sqlite3?mode=rwc").await?;
-    Ok(notes::routes(notes))
+    let mut options = ConnectOptions::new("sqlite://data/app.sqlite3?mode=rwc");
+    options.max_connections(1).sqlx_logging(false);
+    let database = Database::connect(options).await?;
+    migration::Migrator::up(&database, None).await?;
+    Ok(database)
 }

@@ -7,7 +7,7 @@ description: 在已有毕方 Rust Server 成员中启动或维护 Axum/Tokio 服
 
 进入 `server/`，或进入项目已有二进制的 Cargo 成员。用 `cargo run` 启动，`cargo test` 验证服务。新项目默认在 `127.0.0.1:8080` 监听，可用 `BIFANG_LISTEN_ADDR` 指定 IP 和端口。设为 `127.0.0.1:0` 可监听空闲端口，实际地址写入标准错误的 `listening on` 启动日志。两个探针 `GET /healthz` 和 `GET /api/v1/system/health-check` 提供成功状态与 Cargo 包版本。
 
-创建时选择 SQLite 的服务会先迁移该目录下的 `data/notes.sqlite3`，再监听 HTTP。用 `POST /api/v1/notes` 提交 `{"content":"第一条笔记"}`，用返回的 `id` 请求 `GET /api/v1/notes/{id}`。重启时沿用同一服务运行目录即可继续查询原有数据。
+创建时选择 SQLite 的服务会连接运行目录的 `data/app.sqlite3`，在处理 HTTP 请求前应用 `src/sqlite/migration.rs` 中注册的迁移。项目按自身数据模型扩展迁移列表，处理函数通过 `axum::Extension<sea_orm::DatabaseConnection>` 取得数据库连接。
 
 为客户端接线时，使用当前阶段的 API 地址，明确反向代理、TLS 与浏览器跨域约定。探针只证明 HTTP 进程能处理请求。有依赖的就绪检查需按部署需要单独明确。启动失败应返回可定位的错误。服务应当在退出时停止接收新请求并完成已有工作。
 

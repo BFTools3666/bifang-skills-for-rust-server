@@ -7,7 +7,7 @@ description: 创建、接入或维护毕方 Harness 的 Axum/Tokio HTTP 服务�
 
 从项目的实际 `Cargo.toml` 和二进制入口确认 Axum Router、应用状态和外部依赖。新项目由 [创建表单](references/creation-form.json) 选择 `server`，从 [服务模板](assets/server/server/README.md) 生成 Cargo 工作区和服务包。作为 Harness Monorepo 成员创建时，依赖和成员并入 Workspace 根 Cargo 工作区。
 
-`serverDatabase` 默认为 `none`。选择 `sqlite` 会生成 SeaORM 依赖、SQLite 迁移和笔记新增、查询示例。开发入口启动时为 `server/data/notes.sqlite3` 应用迁移。 [SQLite 模板](assets/server-sqlite/server/README.md)
+`serverDatabase` 默认为 `none`。选择 `sqlite` 会生成 SeaORM 依赖、SQLite 连接和迁移入口。服务启动时为运行目录的 `data/app.sqlite3` 应用已注册的迁移。初始迁移列表为空，由下游项目按实际数据模型登记。 [SQLite 模板](assets/server-sqlite/server/README.md)
 
 先读 [服务开发与接入](references/downstream.md)，按其中的运行合同工作。修改接口或数据语义前，依据项目流程确认调用者、权限、请求与响应、错误和迁移影响。保留现有 OpenAPI、GraphQL SDL 等合同入口。
 

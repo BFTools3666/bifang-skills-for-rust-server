@@ -1,16 +1,10 @@
 # Rust Server · SQLite
 
-在本目录运行 `cargo run`。服务启动时应用 SeaORM 迁移，并将笔记保存在 `data/notes.sqlite3`。沿用本目录启动，重启后可查询原有记录。
+在本目录运行 `cargo run`。服务连接 `data/app.sqlite3`，并在处理 HTTP 请求前应用已注册的 SeaORM 迁移。重启时沿用同一服务运行目录即可打开同一数据库。
 
 默认监听 `127.0.0.1:8080`。用 `BIFANG_LISTEN_ADDR` 指定地址，设为 `127.0.0.1:0` 时从启动日志读取实际端口。`GET /healthz` 和 `GET /api/v1/system/health-check` 返回状态和 Cargo 包版本。
 
-提交笔记并从 `201` 响应中取得 `id`。以下查询使用空数据库新增第一条记录时返回的 `id`。
-
-```sh
-curl --fail-with-body http://127.0.0.1:8080/api/v1/notes \
-  -H 'Content-Type: application/json' -d '{"content":"第一条笔记"}'
-curl --fail-with-body http://127.0.0.1:8080/api/v1/notes/1
-```
+`src/sqlite/migration.rs` 的迁移列表初始为空。按项目的数据模型实现 SeaORM 迁移，再按执行顺序加入 `Migrator::migrations()`。需要访问数据库的处理函数可通过 `axum::Extension<sea_orm::DatabaseConnection>` 获取共享连接。
 
 ```sh
 cargo test
