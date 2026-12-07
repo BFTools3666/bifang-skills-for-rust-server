@@ -7,7 +7,7 @@
     {
       "id": "rust-server.adapter",
       "title": "Rust HTTP 服务项目适配器",
-      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送"],
+      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送", "客户端兼容", "API 版本化", "健康探针", "就绪检查", "优雅停机", "模块化单体", "微服务", "服务发现", "网关", "服务身份", "功能开关", "灰度发布", "运行配置", "配置热更新", "生产密钥轮换", "批量 API", "批量查询"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-adapter/SKILL.md",
       "creationForm": "references/creation-form.json",
@@ -59,7 +59,7 @@
     {
       "id": "rust-server.graphql",
       "title": "Rust GraphQL 查询与 REST 边界",
-      "keywords": ["GraphQL", "async-graphql", "Resolver", "列表查询"],
+      "keywords": ["GraphQL", "GraphQL 订阅", "Subscription", "graphql-transport-ws", "async-graphql", "Resolver", "列表查询"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-graphql/SKILL.md",
       "requires": ["rust-server.adapter"],
@@ -68,7 +68,7 @@
     {
       "id": "rust-server.persistence",
       "title": "Rust SeaORM 持久化与数据库迁移",
-      "keywords": ["SeaORM", "ORM", "SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储"],
+      "keywords": ["SeaORM", "ORM", "SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储", "幂等性", "重复提交", "并发写入", "游标分页", "在线迁移", "备份还原", "PITR", "灾难恢复", "账期", "金额精度", "数据生命周期"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-persistence/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -84,7 +84,7 @@
     {
       "id": "rust-server.cache",
       "title": "Rust Server 内存与 Redis 缓存",
-      "keywords": ["缓存", "Redis", "内存缓存", "LRU", "TTL"],
+      "keywords": ["缓存", "Redis", "内存缓存", "LRU", "TTL", "缓存击穿", "缓存回源", "缓存一致性"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-cache/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -92,7 +92,7 @@
     {
       "id": "rust-server.message-queue",
       "title": "Rust Server 消息队列",
-      "keywords": ["MQ", "消息队列", "RabbitMQ", "Kafka", "NATS", "JetStream", "RocketMQ", "消息确认", "消息消费"],
+      "keywords": ["MQ", "消息队列", "RabbitMQ", "Kafka", "NATS", "JetStream", "RocketMQ", "消息确认", "消息消费", "Outbox", "事务发件箱", "后台任务", "死信重放", "定时任务", "任务调度", "Saga", "跨服务补偿", "事件版本"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-message-queue/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -100,7 +100,7 @@
     {
       "id": "rust-server.object-storage",
       "title": "Rust Server 对象存储",
-      "keywords": ["对象存储", "S3", "MinIO", "阿里云 OSS", "腾讯云 COS", "OpenDAL"],
+      "keywords": ["对象存储", "本地目录", "本地对象存储", "S3", "MinIO", "阿里云 OSS", "腾讯云 COS", "OpenDAL", "断点续传", "分片上传", "大文件直传"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-object-storage/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -108,7 +108,7 @@
     {
       "id": "rust-server.grpc",
       "title": "Rust Server gRPC 服务端流",
-      "keywords": ["gRPC", "Tonic", "服务端流", "Health Watch", "Protobuf"],
+      "keywords": ["gRPC", "Tonic", "服务端流", "Health Watch", "Protobuf", "服务契约", "契约测试", "独立发布"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-grpc/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -116,7 +116,7 @@
     {
       "id": "rust-server.logging",
       "title": "Rust Server 结构化日志",
-      "keywords": ["日志", "tracing", "JSON 日志", "文件轮转", "访问日志"],
+      "keywords": ["日志", "tracing", "JSON 日志", "文件轮转", "访问日志", "可观测性", "分布式追踪", "指标基数", "OpenTelemetry", "OTLP", "遥测导出"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-logging/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -124,7 +124,7 @@
     {
       "id": "rust-server.http-middleware",
       "title": "Rust Server HTTP 中间件",
-      "keywords": ["Axum 中间件", "Tower HTTP", "CORS", "Request ID", "限流", "错误恢复"],
+      "keywords": ["Axum 中间件", "Tower HTTP", "CORS", "Request ID", "限流", "错误恢复", "上游超时", "超时预算", "背压", "重试退避", "身份认证", "资源授权", "权限撤销", "会话管理", "用户注册", "JWT", "RBAC", "团队权限", "熔断", "降级", "业务审计", "实时通知", "Webhook", "回调验签", "OIDC", "企业 SSO", "MFA", "租户配额", "通知扇出"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-http-middleware/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -132,7 +132,7 @@
     {
       "id": "rust-server.file-operations",
       "title": "Rust 服务端文件操作",
-      "keywords": ["上传下载", "导入导出", "文件操作", "原子写入"],
+      "keywords": ["上传下载", "导入导出", "文件操作", "原子写入", "批量导入", "流式导出"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-file-operations/SKILL.md",
       "requires": ["rust-server.adapter", "rust.file-operations"]

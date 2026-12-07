@@ -1,0 +1,4 @@
+[
+  { "file": "references/service-observability.md", "triggers": ["跨服务追踪","可观测性","慢请求","日志脱敏","故障追踪","指标基数","队列积压","哪个服务慢","哪一跳慢","看不到请求日志","上线后看指标","上线盯指标"] },
+  { "file": "references/telemetry-export.md", "triggers": ["OpenTelemetry","OTLP","Collector","遥测导出","链路追踪","分布式链路","Prometheus","监控指标"] }
+]

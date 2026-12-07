@@ -13,7 +13,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::json;
-use tower_http::{catch_panic::CatchPanicLayer, cors::CorsLayer};
+use tower_http::{
+    catch_panic::CatchPanicLayer,
+    cors::CorsLayer,
+    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
+    trace::TraceLayer,
+};
 use tracing_subscriber::{EnvFilter, fmt::writer::BoxMakeWriter};
 
 const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
@@ -89,27 +94,48 @@ fn error_response(status: StatusCode, code: &'static str) -> Response {
     (status, Json(json!({ "error": { "code": code } }))).into_response()
 }
 
-async fn request_context(mut request: Request, next: Next) -> Response {
-    let id = uuid::Uuid::new_v4().hyphenated().to_string();
-    let header = HeaderValue::from_str(&id).expect("UUID is an ASCII header value");
-    request.headers_mut().insert(X_REQUEST_ID, header.clone());
-    let method = request.method().clone();
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map(|path| path.as_str().to_owned());
-    let started = Instant::now();
-    let mut response = next.run(request).await;
-    response.headers_mut().insert(X_REQUEST_ID, header);
-    tracing::info!(
-        request_id = %id,
-        %method,
-        route = route.as_deref().unwrap_or("<unmatched>"),
-        status = response.status().as_u16(),
-        duration_ms = started.elapsed().as_secs_f64() * 1000.0,
-        "HTTP request"
-    );
-    response
+fn with_request_layers(router: Router) -> Router {
+    let trace = TraceLayer::new_for_http()
+        .make_span_with(|request: &Request| {
+            let request_id = request
+                .headers()
+                .get(X_REQUEST_ID)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default();
+            let route = request
+                .extensions()
+                .get::<MatchedPath>()
+                .map_or("<unmatched>", MatchedPath::as_str);
+            tracing::info_span!("http.request", request_id, method = %request.method(), route)
+        })
+        .on_request(())
+        .on_failure(())
+        .on_response(
+            |response: &Response, latency: Duration, span: &tracing::Span| {
+                tracing::info!(
+                    parent: span,
+                    status = response.status().as_u16(),
+                    duration_ms = latency.as_secs_f64() * 1000.0,
+                    "HTTP request"
+                );
+            },
+        );
+
+    // The service owns correlation IDs on both sides of the trust boundary.
+    router
+        .layer(middleware::map_response(
+            |mut response: Response| async move {
+                response.headers_mut().remove(X_REQUEST_ID);
+                response
+            },
+        ))
+        .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(trace)
+        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .layer(middleware::map_request(|mut request: Request| async move {
+            request.headers_mut().remove(X_REQUEST_ID);
+            request
+        }))
 }
 
 #[derive(Clone)]
@@ -150,8 +176,8 @@ async fn limit_requests(State(rate): State<RateLimit>, request: Request, next: N
     next.run(request).await
 }
 
-fn cors(origins: &str) -> io::Result<CorsLayer> {
-    let allowed: Result<Vec<_>, _> = origins
+fn allowed_origins(origins: &str) -> io::Result<Vec<HeaderValue>> {
+    origins
         .split(',')
         .map(|origin| {
             let origin = origin.trim();
@@ -176,9 +202,12 @@ fn cors(origins: &str) -> io::Result<CorsLayer> {
             }
             HeaderValue::from_str(origin).map_err(|_| invalid())
         })
-        .collect();
-    Ok(CorsLayer::new()
-        .allow_origin(allowed?)
+        .collect()
+}
+
+fn cors(allowed: Vec<HeaderValue>) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(allowed)
         .allow_methods([
             Method::GET,
             Method::HEAD,
@@ -195,7 +224,47 @@ fn cors(origins: &str) -> io::Result<CorsLayer> {
             X_HTTP_REQUEST,
             X_AUTH_TOKEN,
         ])
-        .expose_headers([X_REQUEST_ID]))
+        .expose_headers([X_REQUEST_ID])
+}
+
+#[cfg(feature = "graphql-subscription")]
+#[derive(Clone)]
+pub(super) struct SubscriptionOrigins(Vec<HeaderValue>);
+
+#[cfg(feature = "graphql-subscription")]
+impl SubscriptionOrigins {
+    pub(super) fn permits(&self, headers: &axum::http::HeaderMap) -> bool {
+        let mut origins = headers.get_all(header::ORIGIN).iter();
+        let Some(origin) = origins.next() else {
+            // Native WebSocket clients need not provide Origin.
+            return true;
+        };
+        if origins.next().is_some() {
+            return false;
+        }
+        if self.0.contains(origin) {
+            return true;
+        }
+        // Same-host browser traffic does not need cross-origin configuration.
+        let Some(host) = headers
+            .get(header::HOST)
+            .and_then(|value| value.to_str().ok())
+        else {
+            return false;
+        };
+        origin
+            .to_str()
+            .ok()
+            .and_then(|value| value.parse::<Uri>().ok())
+            .is_some_and(|uri| {
+                matches!(uri.scheme_str(), Some("http" | "https"))
+                    && uri.path() == "/"
+                    && uri.query().is_none()
+                    && uri
+                        .authority()
+                        .is_some_and(|authority| authority.as_str().eq_ignore_ascii_case(host))
+            })
+    }
 }
 
 pub(crate) fn configure(router: Router) -> Result<Router, Box<dyn std::error::Error>> {
@@ -218,19 +287,68 @@ pub(crate) fn configure(router: Router) -> Result<Router, Box<dyn std::error::Er
         Err(env::VarError::NotPresent) => {}
         Err(error) => return Err(error.into()),
     }
-    match env::var("BIFANG_CORS_ORIGINS") {
-        Ok(origins) if !origins.trim().is_empty() => router = router.layer(cors(&origins)?),
-        Ok(_) => {}
-        Err(env::VarError::NotPresent) => {
-            if cfg!(debug_assertions) && !DEFAULT_DEV_CORS_ORIGINS.is_empty() {
-                router = router.layer(cors(DEFAULT_DEV_CORS_ORIGINS)?);
-            }
+    let origins = match env::var("BIFANG_CORS_ORIGINS") {
+        Ok(origins) if !origins.trim().is_empty() => allowed_origins(&origins)?,
+        Err(env::VarError::NotPresent)
+            if cfg!(debug_assertions) && !DEFAULT_DEV_CORS_ORIGINS.is_empty() =>
+        {
+            allowed_origins(DEFAULT_DEV_CORS_ORIGINS)?
         }
+        Ok(_) | Err(env::VarError::NotPresent) => Vec::new(),
         Err(error) => return Err(error.into()),
+    };
+    #[cfg(feature = "graphql-subscription")]
+    let mut router = router.layer(axum::Extension(SubscriptionOrigins(origins.clone())));
+    if !origins.is_empty() {
+        router = router.layer(cors(origins));
     }
-    Ok(router
-        .layer(CatchPanicLayer::custom(|_| {
-            error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
-        }))
-        .layer(middleware::from_fn(request_context)))
+    Ok(with_request_layers(router.layer(CatchPanicLayer::custom(
+        |_| error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
+    ))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Router, X_REQUEST_ID, with_request_layers};
+    use axum::{
+        body::{Body, to_bytes},
+        http::{HeaderMap, HeaderValue, Request},
+        routing::get,
+    };
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn response_id_matches_the_server_id_seen_by_the_handler() {
+        let route = get(|headers: HeaderMap| async move {
+            (
+                [(X_REQUEST_ID, HeaderValue::from_static("handler-supplied"))],
+                headers[&X_REQUEST_ID]
+                    .to_str()
+                    .expect("request ID is ASCII")
+                    .to_owned(),
+            )
+        });
+        let response = with_request_layers(Router::new().route("/", route))
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .header(X_REQUEST_ID, "client-supplied")
+                    .body(Body::empty())
+                    .expect("valid request"),
+            )
+            .await
+            .expect("call router");
+        let id = response.headers()[&X_REQUEST_ID]
+            .to_str()
+            .expect("response ID is ASCII")
+            .to_owned();
+        assert!(
+            uuid::Uuid::parse_str(&id).is_ok(),
+            "server ID must replace both supplied values"
+        );
+        let observed = to_bytes(response.into_body(), 64)
+            .await
+            .expect("handler response");
+        assert_eq!(observed.as_ref(), id.as_bytes());
+    }
 }

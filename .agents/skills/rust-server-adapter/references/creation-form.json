@@ -24,15 +24,11 @@
       "label": "服务端数据库",
       "type": "choice",
       "required": false,
-      "default": "none",
+      "default": "sqlite",
       "options": [
         {
-          "value": "none",
-          "label": "不启用（默认）"
-        },
-        {
           "value": "sqlite",
-          "label": "SQLite（SeaORM）"
+          "label": "SQLite（SeaORM，默认）"
         },
         {
           "value": "postgres",
@@ -45,20 +41,20 @@
         {
           "value": "mongo",
           "label": "MongoDB"
+        },
+        {
+          "value": "none",
+          "label": "不启用"
         }
       ]
     },
     {
       "id": "serverProtocols",
-      "label": "启用哪些服务端能力？（可多选，默认不启用）",
+      "label": "需要启用哪些服务端推送方式？",
       "type": "list",
       "required": false,
       "default": [],
       "options": [
-        {
-          "value": "graphql",
-          "label": "GraphQL 查询"
-        },
         {
           "value": "websocket",
           "label": "WebSocket 双向通信"
@@ -68,35 +64,126 @@
           "label": "SSE 服务端事件推送"
         },
         {
-          "value": "grpc",
-          "label": "gRPC 服务端流"
+          "value": "graphql-subscription",
+          "label": "GraphQL 订阅"
         }
-      ]
+      ],
+      "help": "可多选，默认不启用推送。RESTful API 与 GraphQL 查询始终可用。"
     },
     {
       "id": "serverCache",
-      "label": "服务端缓存",
+      "label": "是否启用 Redis 缓存？",
       "type": "choice",
       "required": false,
-      "default": "none",
+      "default": "memory",
       "options": [
         {
-          "value": "none",
-          "label": "不启用（默认）"
-        },
-        {
           "value": "memory",
-          "label": "进程内缓存"
+          "label": "不启用 Redis，使用进程内缓存（默认）"
         },
         {
           "value": "redis",
-          "label": "Redis"
+          "label": "启用 Redis"
         }
       ]
     },
     {
+      "id": "redisUrl",
+      "label": "Redis 的无凭据连接地址是什么？",
+      "type": "string",
+      "required": false,
+      "default": "redis://127.0.0.1:6379",
+      "when": {
+        "answers": {
+          "serverCache": [
+            "redis"
+          ]
+        }
+      },
+      "help": "仅填写 redis:// 或 rediss:// 地址，可带数据库编号。需要认证时，将完整的 BIFANG_REDIS_URL 注入运行环境。"
+    },
+    {
+      "id": "redisKeyPrefix",
+      "label": "Redis 键需要使用什么前缀？",
+      "type": "string",
+      "required": false,
+      "when": {
+        "answers": {
+          "serverCache": [
+            "redis"
+          ]
+        }
+      },
+      "help": "可留空，默认使用服务 Cargo 包名。自定义前缀可用 1–128 个 ASCII 字母、数字、点、下划线或连字符。对应 BIFANG_REDIS_KEY_PREFIX。"
+    },
+    {
+      "id": "serverStorage",
+      "label": "服务端使用哪种存储？",
+      "type": "choice",
+      "required": false,
+      "default": "local",
+      "options": [
+        {
+          "value": "local",
+          "label": "本地目录（默认）"
+        },
+        {
+          "value": "s3",
+          "label": "S3 兼容存储（含 MinIO）"
+        },
+        {
+          "value": "aliyun",
+          "label": "阿里云 OSS"
+        },
+        {
+          "value": "cos",
+          "label": "腾讯云 COS"
+        }
+      ],
+      "help": "本地目录默认 data/storage。云存储的环境变量清单随项目生成，访问凭据由运行环境注入。"
+    },
+    {
+      "id": "serverAdvanced",
+      "label": "是否开启高级选项？",
+      "type": "boolean",
+      "default": false,
+      "help": "开启后可选择 gRPC 微服务支持和消息队列，并补齐所选能力的配置。"
+    },
+    {
+      "id": "serverGrpc",
+      "label": "是否启用 gRPC 微服务支持？",
+      "type": "boolean",
+      "default": false,
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ]
+        }
+      },
+      "help": "启用后提供独立的 gRPC 监听端口及标准健康检查。"
+    },
+    {
+      "id": "grpcListenAddr",
+      "label": "gRPC 使用哪个监听地址？",
+      "type": "string",
+      "required": false,
+      "default": "127.0.0.1:50051",
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ],
+          "serverGrpc": [
+            true
+          ]
+        }
+      },
+      "help": "填写 IP:端口。对外监听前需在部署环境配置访问控制与 TLS。对应 BIFANG_GRPC_LISTEN_ADDR。"
+    },
+    {
       "id": "serverMq",
-      "label": "服务端消息队列",
+      "label": "需要接入哪种消息队列？",
       "type": "choice",
       "required": false,
       "default": "none",
@@ -121,53 +208,128 @@
           "value": "rocketmq",
           "label": "RocketMQ 4.x"
         }
-      ]
+      ],
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ]
+        }
+      }
     },
     {
-      "id": "serverStorage",
-      "label": "服务端对象存储",
-      "type": "choice",
+      "id": "mqAddress",
+      "label": "消息队列的无凭据地址是什么？",
+      "type": "string",
       "required": false,
-      "default": "none",
-      "options": [
-        {
-          "value": "none",
-          "label": "不启用（默认）"
-        },
-        {
-          "value": "s3",
-          "label": "S3 兼容存储（含 MinIO）"
-        },
-        {
-          "value": "aliyun",
-          "label": "阿里云 OSS"
-        },
-        {
-          "value": "cos",
-          "label": "腾讯云 COS"
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ],
+          "serverMq": [
+            "rabbitmq",
+            "kafka",
+            "nats",
+            "rocketmq"
+          ]
         }
-      ]
+      },
+      "help": "RabbitMQ 使用 amqp(s)://，NATS 使用 nats:// 或 tls://，Kafka 和 RocketMQ 使用主机:端口，可用逗号分隔多个地址。认证信息由运行环境注入。"
     },
     {
-      "id": "serverLog",
-      "label": "服务端日志输出",
-      "type": "choice",
+      "id": "mqTopic",
+      "label": "消息队列使用哪个队列、主题或 Subject？",
+      "type": "string",
       "required": false,
-      "default": "console",
-      "options": [
-        {
-          "value": "console",
-          "label": "命令行（默认）"
-        },
-        {
-          "value": "file",
-          "label": "轮转文件"
-        },
-        {
-          "value": "both",
-          "label": "命令行和轮转文件"
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ],
+          "serverMq": [
+            "rabbitmq",
+            "kafka",
+            "nats",
+            "rocketmq"
+          ]
         }
-      ]
+      },
+      "help": "RabbitMQ 填队列名，Kafka 和 RocketMQ 填主题名，NATS 填 Subject。对应 BIFANG_MQ_TOPIC。"
+    },
+    {
+      "id": "mqGroup",
+      "label": "消费者组或 Durable 名称是什么？",
+      "type": "string",
+      "required": false,
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ],
+          "serverMq": [
+            "kafka",
+            "nats",
+            "rocketmq"
+          ]
+        }
+      },
+      "help": "NATS 填已创建的 Durable Pull Consumer 名称。对应 BIFANG_MQ_GROUP。"
+    },
+    {
+      "id": "mqStream",
+      "label": "NATS JetStream 使用哪个 Stream？",
+      "type": "string",
+      "required": false,
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ],
+          "serverMq": [
+            "nats"
+          ]
+        }
+      },
+      "help": "填写已创建的 Stream 名称。对应 BIFANG_MQ_STREAM。"
+    },
+    {
+      "id": "mqProducerGroup",
+      "label": "RocketMQ 使用哪个生产者组？",
+      "type": "string",
+      "required": false,
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ],
+          "serverMq": [
+            "rocketmq"
+          ]
+        }
+      },
+      "help": "对应 BIFANG_MQ_PRODUCER_GROUP。"
+    },
+    {
+      "id": "mqTls",
+      "label": "消息队列连接是否启用 TLS？",
+      "type": "boolean",
+      "when": {
+        "answers": {
+          "serverAdvanced": [
+            true
+          ],
+          "serverMq": [
+            "kafka",
+            "rocketmq"
+          ]
+        }
+      },
+      "help": "对应 BIFANG_MQ_TLS。Kafka 启用账号认证时需要 TLS。"
     }
+  ],
+  "notes": [
+    "日志默认同时输出控制台和每日轮转文件，文件目录默认 logs。",
+    "辅助配置可留待部署时补齐。生成的 server/server.env.example 仅记录无凭据配置和待补项，请通过运行环境注入完整连接串、密码和密钥。"
   ]
 }

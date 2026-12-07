@@ -10,19 +10,23 @@ function envExampleFor(manifestPath) {
   const text = readFileSync(manifestPath, 'utf8');
   const match = /^default[ \t]*=[ \t]*\[([^\]]*)\]/mu.exec(text);
   const enabled = new Set(match ? [...match[1].matchAll(/"([^"]+)"/gu)].map(([, name]) => name) : []);
-  if (enabled.has('postgres') || enabled.has('mysql')) lines.push('BIFANG_DATABASE_URL=');
-  if (enabled.has('mongo')) lines.push('BIFANG_DATABASE_URL=', 'BIFANG_MONGODB_DATABASE=');
-  if (enabled.has('cache-redis')) lines.push('BIFANG_REDIS_URL=');
-  if (enabled.has('mq-rabbitmq')) lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=');
-  if (enabled.has('mq-kafka')) lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=', 'BIFANG_MQ_GROUP=');
-  if (enabled.has('mq-nats')) lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=', 'BIFANG_MQ_GROUP=', 'BIFANG_MQ_STREAM=');
-  if (enabled.has('mq-rocketmq')) {
-    lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=', 'BIFANG_MQ_GROUP=', 'BIFANG_MQ_PRODUCER_GROUP=');
+  if (['postgres', 'mysql', 'mongo'].some(feature => enabled.has(feature))) lines.push('BIFANG_DATABASE_URL=');
+  if (enabled.has('mongo')) lines.push('BIFANG_MONGODB_DATABASE=');
+  if (enabled.has('cache-redis')) lines.push('BIFANG_REDIS_URL=', '# BIFANG_REDIS_KEY_PREFIX=');
+  const group = ['mq-kafka', 'mq-nats', 'mq-rocketmq'].some(feature => enabled.has(feature));
+  if (group || enabled.has('mq-rabbitmq')) lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=');
+  if (group) lines.push('BIFANG_MQ_GROUP=');
+  if (enabled.has('mq-nats')) lines.push('BIFANG_MQ_STREAM=');
+  if (enabled.has('mq-rocketmq')) lines.push('BIFANG_MQ_PRODUCER_GROUP=');
+  if (enabled.has('mq-kafka') || enabled.has('mq-rocketmq')) {
+    lines.push('# BIFANG_MQ_TLS=true', '# BIFANG_MQ_USERNAME=', '# BIFANG_MQ_PASSWORD=');
   }
+  if (enabled.has('storage-local')) lines.push('BIFANG_STORAGE_LOCAL_DIR=data/storage');
   if (enabled.has('storage-s3') || enabled.has('storage-aliyun') || enabled.has('storage-cos')) {
     lines.push(
       'BIFANG_STORAGE_ENDPOINT=', 'BIFANG_STORAGE_BUCKET=',
       'BIFANG_STORAGE_ACCESS_KEY_ID=', 'BIFANG_STORAGE_ACCESS_KEY_SECRET=',
+      '# BIFANG_STORAGE_SECURITY_TOKEN=',
     );
     if (enabled.has('storage-s3')) lines.push('BIFANG_STORAGE_REGION=us-east-1');
   }

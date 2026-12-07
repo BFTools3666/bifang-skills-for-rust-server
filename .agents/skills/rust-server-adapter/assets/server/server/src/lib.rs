@@ -12,6 +12,7 @@ pub mod message_queue;
 #[cfg(feature = "mongo")]
 pub mod mongo_database;
 #[cfg(any(
+    feature = "storage-local",
     feature = "storage-s3",
     feature = "storage-aliyun",
     feature = "storage-cos"

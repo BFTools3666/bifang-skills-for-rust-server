@@ -1,0 +1,11 @@
+[
+  { "file": "references/tokio-axum-ecosystem.md", "triggers": ["Tokio","Axum","Tower","tower-http","中间件选型","Rust 后端生态","依赖复用","不要重复造轮子"] },
+  { "file": "references/http-protocols.md", "triggers": ["接口兼容","老客户端","旧客户端","已有客户端","旧版客户端","旧版手机客户端","API 版本","OpenAPI","Scalar","WebSocket","SSE","断线重连","实时通知","任务进度","完成百分比"] },
+  { "file": "references/service-lifecycle.md", "triggers": ["滚动重启","滚动发布","就绪检查","健康探针","优雅停机","摘流","替换实例","在途任务","任务收尾","滚动替换"] },
+  { "file": "references/architecture-boundaries.md", "triggers": ["单体","微服务","拆服务","拆分服务","拆出服务","独立部署","独立扩容","分别上线","模块边界","数据归属","写入归属","数据责任方","modular monolith","microservices"] },
+  { "file": "references/service-topology.md", "triggers": ["网关","服务发现","服务间身份","服务间认证","服务间鉴权","服务到服务","工作负载身份","mTLS","Kubernetes 路由","多个公网入口","同一公网域名","后端实例变化","健康实例"] },
+  { "file": "references/feature-rollout.md", "triggers": ["灰度发布","金丝雀","白名单灰度","功能开关","特性开关","试用功能","分批上线","商户试用","先给一部分用户","新功能试用"] },
+  { "file": "references/infrastructure.md", "triggers": ["环境变量","启动配置","密钥注入","环境配置","基础设施选型"] },
+  { "file": "references/runtime-configuration.md", "triggers": ["配置分层","配置优先级","配置覆盖优先级","运行配置","配置热更新","配置热重载","配置热加载","修改配置后不需要重启","最后有效配置","凭据轮换","密钥轮换","轮换生产密钥","配置覆盖","密钥泄漏","密钥注入","凭据注入"] },
+  { "file": "references/batch-api.md", "triggers": ["批量 API","批量接口","批量读取","批量查询","批量写入","批量更新","批量操作","请求内查询合并","一次查询多个订单","一次查多个订单","只重试失败项","逐项结果","批次部分成功","N+1 查询","batch API"] }
+]

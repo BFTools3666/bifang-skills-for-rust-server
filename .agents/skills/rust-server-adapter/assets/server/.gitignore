@@ -2,3 +2,7 @@
 /Cargo.lock
 /logs/
 /server/logs/
+/server/data/
+/data/
+.env
+.env.local

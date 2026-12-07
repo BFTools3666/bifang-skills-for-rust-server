@@ -1,0 +1,4 @@
+[
+  { "file": "SKILL.md", "triggers": ["对象存储","S3","OSS","COS","MinIO"] },
+  { "file": "references/multipart-transfer.md", "triggers": ["预签名","直传","大文件上传","大文件直传","分片上传","分片续传","断点续传","上传续传","上传一半断了","大文件下载","签名链接","上传校验","孤儿分片"] }
+]

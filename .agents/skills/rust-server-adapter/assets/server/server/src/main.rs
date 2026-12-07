@@ -27,7 +27,11 @@ const HEALTH_BODY: &str = concat!(
     r#""}"#
 );
 
-#[cfg(any(feature = "websocket", feature = "sse"))]
+#[cfg(any(
+    feature = "websocket",
+    feature = "sse",
+    feature = "graphql-subscription"
+))]
 #[derive(Clone)]
 struct ProtocolShutdown(tokio::sync::watch::Receiver<bool>);
 
@@ -97,13 +101,34 @@ async fn main() -> Result<(), Box<dyn Error>> {
         feature = "mq-rocketmq"
     ))]
     let router = router.layer(axum::Extension(queue.clone()));
-    #[cfg(any(feature = "websocket", feature = "sse", feature = "grpc"))]
+    #[cfg(any(
+        feature = "websocket",
+        feature = "sse",
+        feature = "grpc",
+        feature = "graphql-subscription"
+    ))]
     let (signal, receiver) = tokio::sync::watch::channel(false);
-    #[cfg(any(feature = "websocket", feature = "sse"))]
+    #[cfg(any(
+        feature = "websocket",
+        feature = "sse",
+        feature = "graphql-subscription"
+    ))]
     let router = router.layer(axum::Extension(ProtocolShutdown(receiver.clone())));
-    #[cfg(all(not(feature = "grpc"), any(feature = "websocket", feature = "sse")))]
+    #[cfg(all(
+        not(feature = "grpc"),
+        any(
+            feature = "websocket",
+            feature = "sse",
+            feature = "graphql-subscription"
+        )
+    ))]
     drop(receiver);
-    #[cfg(any(feature = "websocket", feature = "sse", feature = "grpc"))]
+    #[cfg(any(
+        feature = "websocket",
+        feature = "sse",
+        feature = "grpc",
+        feature = "graphql-subscription"
+    ))]
     let shutdown = async move {
         shutdown.await;
         signal.send_replace(true);
@@ -149,6 +174,7 @@ async fn configure_infrastructure(router: Router) -> Result<Router, Box<dyn Erro
         bifang_example_server::cache::Cache::connect().await?,
     )));
     #[cfg(any(
+        feature = "storage-local",
         feature = "storage-s3",
         feature = "storage-aliyun",
         feature = "storage-cos"
@@ -258,6 +284,14 @@ fn protocol_paths(mut paths: Value) -> Value {
                 } }
             },
             "responses": { "200": { "description": "GraphQL data or errors" } }
+        } });
+    }
+    #[cfg(feature = "graphql-subscription")]
+    {
+        paths[graphql::SUBSCRIPTION_PATH] = json!({ "get": {
+            "summary": "Open a GraphQL subscription connection",
+            "description": "Use the graphql-transport-ws WebSocket subprotocol. Example: subscription { health { status version } }.",
+            "responses": { "101": { "description": "Switching protocols" } }
         } });
     }
     #[cfg(feature = "websocket")]

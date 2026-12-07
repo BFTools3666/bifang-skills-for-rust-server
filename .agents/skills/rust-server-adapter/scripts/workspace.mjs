@@ -1,14 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveCreationOptions, serverEnvironmentExample } from './creation-options.mjs';
 
 const manifestPaths = ['Cargo.toml', 'server/Cargo.toml'];
-const fieldOptions = JSON.parse(fs.readFileSync(
-  new URL('../references/creation-form.json', import.meta.url), 'utf8',
-)).fields;
-const optionValues = field => field.options.map(option => option.value);
-const [databaseField, protocolsField, ...providerFields] = fieldOptions;
-const protocols = optionValues(protocolsField);
 const providerFeatures = { serverCache: 'cache-', serverMq: 'mq-', serverStorage: 'storage-' };
 const serverSource = new URL('../assets/server/server/src/', import.meta.url);
 const serverFiles = ['.gitignore', 'Cargo.toml', 'server/Cargo.toml', 'server/README.md'];
@@ -22,6 +17,7 @@ const baseDependencies = new Set([
 ]);
 const featureDependencies = {
   graphql: ['async-graphql', 'async-graphql-axum'],
+  'graphql-subscription': ['tokio-stream'],
   websocket: [],
   sse: ['tokio-stream'],
   grpc: ['tonic', 'tonic-health', 'tokio-stream'],
@@ -37,6 +33,7 @@ const featureDependencies = {
     'rocketmq-client-rust', 'rocketmq-model', 'rocketmq-error', 'rocketmq-protocol',
     'rocketmq-transport', 'rocketmq-runtime', 'rocketmq-observability', 'rustls',
   ],
+  'storage-local': ['opendal', 'futures-util'],
   'storage-s3': ['opendal', 'futures-util', 'rustls'],
   'storage-aliyun': ['opendal', 'futures-util', 'rustls'],
   'storage-cos': ['opendal', 'futures-util', 'rustls'],
@@ -57,6 +54,7 @@ const featureSources = {
   'mq-kafka': ['server/src/message_queue.rs', 'server/src/message_queue/kafka.rs'],
   'mq-nats': ['server/src/message_queue.rs', 'server/src/message_queue/nats.rs'],
   'mq-rocketmq': ['server/src/message_queue.rs', 'server/src/message_queue/rocketmq.rs'],
+  'storage-local': ['server/src/object_storage.rs'],
   'storage-s3': ['server/src/object_storage.rs'],
   'storage-aliyun': ['server/src/object_storage.rs'],
   'storage-cos': ['server/src/object_storage.rs'],
@@ -137,29 +135,15 @@ export function validateOptions({ identity, options = {} }) {
   if (!Array.isArray(targetPlatforms) || targetPlatforms.length !== 1 || targetPlatforms[0] !== 'server') {
     throw new Error('Rust Server 的目标平台应为 server');
   }
-  const unknown = Object.keys(options).filter(key => !fieldOptions.some(field => field.id === key));
-  if (unknown.length) throw new Error('Rust Server 未知创建参数：' + unknown.join('、'));
-  const choices = {};
-  for (const field of [databaseField, ...providerFields]) {
-    const selected = Object.hasOwn(options, field.id) ? options[field.id] : field.default;
-    if (!optionValues(field).includes(selected)) {
-      throw new Error('Rust Server 的 ' + field.id + ' 请选择 ' + optionValues(field).join('、'));
-    }
-    choices[field.id] = selected;
-  }
-  const { serverProtocols = [] } = options;
-  if (!Array.isArray(serverProtocols) || new Set(serverProtocols).size !== serverProtocols.length
-    || serverProtocols.some(protocol => !protocols.includes(protocol))) {
-    throw new Error('Rust Server 的 serverProtocols 请选择 ' + protocols.join('、') + '，且不能重复');
-  }
-  return { ...choices, serverProtocols: protocols.filter(protocol => serverProtocols.includes(protocol)) };
+  return resolveCreationOptions(options);
 }
 
 export function initialize({ root, identity, options, backendClients = [] }) {
   const selected = validateOptions({ identity, options });
-  const { serverDatabase, serverProtocols, serverLog } = selected;
+  const { serverDatabase, serverProtocols, serverGrpc, serverLog } = selected;
   const packageName = identity.projectId + '_server';
-  const enabled = [...serverProtocols];
+  const enabled = ['graphql', ...serverProtocols];
+  if (serverGrpc) enabled.push('grpc');
   if (serverDatabase !== 'none' && serverDatabase !== 'sqlite') enabled.push(serverDatabase);
   for (const [key, prefix] of Object.entries(providerFeatures)) {
     if (selected[key] !== 'none') enabled.push(prefix + selected[key]);
@@ -222,6 +206,7 @@ export function initialize({ root, identity, options, backendClients = [] }) {
     path.join(root, 'server/INFRASTRUCTURE.md'),
     fs.constants.COPYFILE_EXCL,
   );
+  fs.writeFileSync(path.join(root, 'server/server.env.example'), serverEnvironmentExample(selected), { flag: 'wx' });
   return { member: '.', packageName, ...selected };
 }
 

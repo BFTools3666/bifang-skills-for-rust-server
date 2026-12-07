@@ -2,13 +2,26 @@
 
 use std::{env, error::Error, io};
 
-use axum::{body::Bytes, http::Uri};
+use axum::body::Bytes;
+#[cfg(any(
+    feature = "storage-s3",
+    feature = "storage-aliyun",
+    feature = "storage-cos"
+))]
+use axum::http::Uri;
 use futures_util::TryStreamExt;
 use opendal::Operator;
+#[cfg(feature = "storage-local")]
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 const MAX_OBJECT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_OBJECT_PATH_BYTES: usize = 1023;
 const ENABLED_PROVIDERS: &[&str] = &[
+    #[cfg(feature = "storage-local")]
+    "local",
     #[cfg(feature = "storage-s3")]
     "s3",
     #[cfg(feature = "storage-aliyun")]
@@ -24,6 +37,8 @@ const ENABLED_PROVIDERS: &[&str] = &[
 #[derive(Clone)]
 pub struct ObjectStorage {
     operator: Operator,
+    #[cfg(feature = "storage-local")]
+    local_root: Option<PathBuf>,
 }
 
 impl ObjectStorage {
@@ -36,6 +51,57 @@ impl ObjectStorage {
     pub fn from_env() -> Result<Self, Box<dyn Error>> {
         let requested = optional_setting("BIFANG_STORAGE_PROVIDER")?;
         let provider = select_provider(requested.as_deref())?;
+        #[cfg(feature = "storage-local")]
+        if provider == "local" {
+            let directory = optional_setting("BIFANG_STORAGE_LOCAL_DIR")?;
+            return Self::from_local_directory(directory.as_deref().unwrap_or("data/storage"));
+        }
+        #[cfg(any(
+            feature = "storage-s3",
+            feature = "storage-aliyun",
+            feature = "storage-cos"
+        ))]
+        {
+            Self::from_cloud_env(provider)
+        }
+        #[cfg(not(any(
+            feature = "storage-s3",
+            feature = "storage-aliyun",
+            feature = "storage-cos"
+        )))]
+        {
+            Err(io::Error::other("object storage provider is not enabled").into())
+        }
+    }
+
+    #[cfg(feature = "storage-local")]
+    fn from_local_directory(directory: &str) -> Result<Self, Box<dyn Error>> {
+        fs::create_dir_all(directory)?;
+        let root = fs::canonicalize(directory)?;
+        // Keep staged writes on the same filesystem as their destination.
+        let scratch = root.join(".bifang-tmp");
+        fs::create_dir_all(&scratch)?;
+        if !fs::symlink_metadata(&scratch)?.is_dir() {
+            return Err(io::Error::other("local storage staging path must be a directory").into());
+        }
+        let utf8 = || io::Error::other("local storage directory must be UTF-8");
+        let operator = Operator::new(
+            opendal::services::Fs::default()
+                .root(root.to_str().ok_or_else(utf8)?)
+                .atomic_write_dir(scratch.to_str().ok_or_else(utf8)?),
+        )?;
+        Ok(Self {
+            operator,
+            local_root: Some(root),
+        })
+    }
+
+    #[cfg(any(
+        feature = "storage-s3",
+        feature = "storage-aliyun",
+        feature = "storage-cos"
+    ))]
+    fn from_cloud_env(provider: &str) -> Result<Self, Box<dyn Error>> {
         let endpoint = required_setting("BIFANG_STORAGE_ENDPOINT")?;
         validate_endpoint(provider, &endpoint)?;
         let bucket = required_setting("BIFANG_STORAGE_BUCKET")?;
@@ -90,7 +156,20 @@ impl ObjectStorage {
             }
             _ => return Err(io::Error::other("object storage provider is not enabled").into()),
         };
-        Ok(Self { operator })
+        Ok(Self {
+            operator,
+            #[cfg(feature = "storage-local")]
+            local_root: None,
+        })
+    }
+
+    async fn scoped_path(&self, scope: &str, key: &str) -> io::Result<String> {
+        let path = object_path(scope, key)?;
+        #[cfg(feature = "storage-local")]
+        if let Some(root) = &self.local_root {
+            return local_path(root, &path).await;
+        }
+        Ok(path)
     }
 
     /// Writes or replaces an object up to 16 MiB.
@@ -100,7 +179,7 @@ impl ObjectStorage {
     /// Returns an error for an invalid scope or key, an oversized object, or a
     /// provider failure.
     pub async fn put(&self, scope: &str, key: &str, bytes: Bytes) -> io::Result<()> {
-        let path = object_path(scope, key)?;
+        let path = self.scoped_path(scope, key).await?;
         check_size(bytes.len())?;
         self.operator.write(&path, bytes).await?;
         Ok(())
@@ -113,7 +192,7 @@ impl ObjectStorage {
     /// Returns an error for an invalid scope or key, an oversized object, or a
     /// provider failure. A missing object gives `io::ErrorKind::NotFound`.
     pub async fn get(&self, scope: &str, key: &str) -> io::Result<opendal::Buffer> {
-        let path = object_path(scope, key)?;
+        let path = self.scoped_path(scope, key).await?;
         let mut stream = self.operator.reader(&path).await?.into_stream(..).await?;
         let mut length = 0;
         let mut contents = Vec::new();
@@ -131,7 +210,7 @@ impl ObjectStorage {
     ///
     /// Returns an error for an invalid scope or key, or a provider failure.
     pub async fn delete(&self, scope: &str, key: &str) -> io::Result<()> {
-        let path = object_path(scope, key)?;
+        let path = self.scoped_path(scope, key).await?;
         match self.operator.delete(&path).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == opendal::ErrorKind::NotFound => Ok(()),
@@ -145,7 +224,7 @@ fn select_provider(requested: Option<&str>) -> io::Result<&str> {
         Some(provider) if ENABLED_PROVIDERS.contains(&provider) => Ok(provider),
         Some(_) => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "BIFANG_STORAGE_PROVIDER must name an enabled provider (s3, aliyun, or cos)",
+            "BIFANG_STORAGE_PROVIDER must name an enabled provider (local, s3, aliyun, or cos)",
         )),
         None if let [provider] = ENABLED_PROVIDERS => Ok(provider),
         None => Err(io::Error::new(
@@ -166,11 +245,21 @@ fn optional_setting(name: &str) -> io::Result<Option<String>> {
     }
 }
 
+#[cfg(any(
+    feature = "storage-s3",
+    feature = "storage-aliyun",
+    feature = "storage-cos"
+))]
 fn required_setting(name: &str) -> io::Result<String> {
     optional_setting(name)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{name} is required")))
 }
 
+#[cfg(any(
+    feature = "storage-s3",
+    feature = "storage-aliyun",
+    feature = "storage-cos"
+))]
 fn validate_endpoint(provider: &str, endpoint: &str) -> io::Result<()> {
     if let Ok(uri) = endpoint.parse::<Uri>()
         && (uri.scheme_str() == Some("https")
@@ -212,6 +301,49 @@ fn object_path(scope: &str, key: &str) -> io::Result<String> {
         ));
     }
     Ok(format!("{scope}/{key}"))
+}
+
+#[cfg(feature = "storage-local")]
+async fn local_path(root: &Path, path: &str) -> io::Result<String> {
+    let mut parts = Vec::new();
+    for segment in path.split('/') {
+        // Keep filesystem components small. Distinguish the last chunk of
+        // each key segment and escape characters with filesystem aliases.
+        let mut chunks = segment.as_bytes().chunks(64).peekable();
+        while let Some(chunk) = chunks.next() {
+            let mut encoded = String::with_capacity(chunk.len() + 1);
+            encoded.push(if chunks.peek().is_some() { '+' } else { '_' });
+            let hex = b"0123456789abcdef";
+            for &byte in chunk {
+                if byte.is_ascii_uppercase() || byte == b'.' {
+                    encoded.push('~');
+                    encoded.push(hex[(byte >> 4) as usize].into());
+                    encoded.push(hex[(byte & 0x0f) as usize].into());
+                } else {
+                    encoded.push(byte.into());
+                }
+            }
+            parts.push(encoded);
+        }
+    }
+    // A key can be both an object and the prefix of another key.
+    parts.push("object".into());
+    let mut destination = root.to_path_buf();
+    for part in &parts {
+        destination.push(part);
+        match tokio::fs::symlink_metadata(&destination).await {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "local storage cannot follow symbolic links",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(parts.join("/"))
 }
 
 fn check_size(length: usize) -> io::Result<()> {
@@ -256,6 +388,11 @@ mod tests {
         }
     }
 
+    #[cfg(any(
+        feature = "storage-s3",
+        feature = "storage-aliyun",
+        feature = "storage-cos"
+    ))]
     #[test]
     fn rejects_an_endpoint_with_path_query_or_credentials() {
         assert!(validate_endpoint("s3", "http://127.0.0.1:9000").is_ok());
@@ -272,10 +409,77 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "storage-local")]
+    #[tokio::test]
+    async fn local_objects_persist_and_keep_scope_and_key_case_distinct() {
+        struct Fixture(PathBuf);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let fixture =
+            Fixture(env::temp_dir().join(format!("bifang-storage-{}", uuid::Uuid::new_v4())));
+        let directory = fixture.0.join("objects");
+        let directory = directory.to_str().expect("UTF-8 test directory");
+        let storage = ObjectStorage::from_local_directory(directory).expect("create local storage");
+        let long_key = "Z".repeat(255);
+        let objects = [
+            ("Tenant", "exports/Report.csv", "upper"),
+            ("tenant", "exports/Report.csv", "different tenant"),
+            ("Tenant", "exports/report.csv", "different key"),
+            ("Tenant", "exports", "shared prefix"),
+            ("Tenant", long_key.as_str(), "long component"),
+        ];
+        for (scope, key, contents) in objects {
+            storage
+                .put(scope, key, Bytes::from_static(contents.as_bytes()))
+                .await
+                .expect("store object");
+        }
+        drop(storage);
+        let storage = ObjectStorage::from_local_directory(directory).expect("reopen local storage");
+        for (scope, key, contents) in objects {
+            assert_eq!(
+                storage
+                    .get(scope, key)
+                    .await
+                    .expect("read durable object")
+                    .to_bytes(),
+                contents
+            );
+        }
+        storage
+            .delete("Tenant", "exports/Report.csv")
+            .await
+            .expect("delete object");
+        assert_eq!(
+            storage
+                .get("Tenant", "exports/Report.csv")
+                .await
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            storage
+                .get("tenant", "exports/Report.csv")
+                .await
+                .expect("other tenant's object")
+                .to_bytes(),
+            "different tenant"
+        );
+    }
+
     #[tokio::test]
     async fn stores_scoped_objects_and_bounds_reads_and_writes() {
         let operator = Operator::new(opendal::services::Memory::default()).unwrap();
-        let storage = ObjectStorage { operator };
+        let storage = ObjectStorage {
+            operator,
+            #[cfg(feature = "storage-local")]
+            local_root: None,
+        };
 
         storage
             .put("a", "report", Bytes::from_static(b"example"))

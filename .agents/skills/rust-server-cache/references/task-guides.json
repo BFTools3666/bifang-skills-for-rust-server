@@ -1,0 +1,4 @@
+[
+  { "file": "SKILL.md", "triggers": ["Redis","内存缓存","缓存选型"] },
+  { "file": "references/cache-resilience.md", "triggers": ["缓存击穿","缓存雪崩","缓存穿透","热点查询","缓存热点","缓存一致性","缓存回源","热点键","写后失效","缓存旧数据","共享缓存"] }
+]
