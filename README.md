@@ -7,7 +7,14 @@
 | [`rust-server.adapter`](.agents/skills/rust-server-adapter/SKILL.md) | 创建 Cargo 服务、识别已有适配项目、接线开发与版本入口 |
 | [`rust-server.test`](.agents/skills/rust-server-test/SKILL.md) | 验证 API、业务契约及前后端联调 |
 | [`rust-server.graphql`](.agents/skills/rust-server-graphql/SKILL.md) | 按需接入 GraphQL 查询，并维护与 REST 的边界 |
-| [`rust-server.persistence`](.agents/skills/rust-server-persistence/SKILL.md) | 按需接入数据库，新接入 ORM 默认选用 SeaORM，覆盖仓储、事务和迁移 |
+| [`rust-server.persistence`](.agents/skills/rust-server-persistence/SKILL.md) | 用 SeaORM 接入 SQLite、PostgreSQL 和 MySQL，维护仓储、事务和迁移 |
+| [`rust-server.mongodb`](.agents/skills/rust-server-mongodb/SKILL.md) | 配置原生驱动、租户范围和版本化文档操作 |
+| [`rust-server.cache`](.agents/skills/rust-server-cache/SKILL.md) | 接线内存或 Redis 缓存，定义键空间、TTL 和失效策略 |
+| [`rust-server.message-queue`](.agents/skills/rust-server-message-queue/SKILL.md) | 接入四种 Broker，实施发布、消费、业务确认和停机 |
+| [`rust-server.object-storage`](.agents/skills/rust-server-object-storage/SKILL.md) | 接入 S3 兼容存储、阿里云 OSS 或腾讯云 COS，实施按范围读写删除 |
+| [`rust-server.grpc`](.agents/skills/rust-server-grpc/SKILL.md) | 接线 Tonic 健康流和实际业务 gRPC 服务 |
+| [`rust-server.logging`](.agents/skills/rust-server-logging/SKILL.md) | 接线控制台与轮转文件输出，校验结构化日志与敏感字段 |
+| [`rust-server.http-middleware`](.agents/skills/rust-server-http-middleware/SKILL.md) | 维护请求 ID、CORS、限流及统一 HTTP 错误响应 |
 | [`rust-server.file-operations`](.agents/skills/rust-server-file-operations/SKILL.md) | 处理上传、导入和导出 |
 | [`rust-server.external-command`](.agents/skills/rust-server-external-command/SKILL.md) | 管理服务端子进程、取消及回收 |
 | [`rust-server.email-verification`](.agents/skills/rust-server-email-verification/SKILL.md) | 接线邮箱验证码与投递验证 |
@@ -21,20 +28,22 @@
 ```sh
 node scripts/harness.mjs discover --packs-dir .. --pack rust-server
 node scripts/harness.mjs load --packs-dir .. --select rust-server.adapter
+node scripts/harness.mjs discover --packs-dir .. --pack rust-server --query RocketMQ
 node scripts/harness.mjs form create --packs-dir .. --workspace-members --phase details --select rust-server.adapter
 ```
 
-创建 Workspace 成员时，服务 crate 位于 `<项目 ID>_server/server/`。按表单确认项目后，使用 Workspace 的开发入口，或在服务 crate 目录执行 `cargo run`。同一目录下可用 `cargo test` 运行服务测试。独立模板随附锁文件，可使用 `--locked`。
+Rust Server 适配器会将关系型持久化和七项基础设施 Skill 纳入项目能力地图。各运行功能仍由创建表单启用。
 
-数据库默认不启用。在详细表单中选择「SQLite（SeaORM）」可生成依赖、连接和迁移入口。自动化创建可在 `adapterOptions["rust-server"]` 中设置 `serverDatabase` 为 `sqlite`。服务启动时连接运行目录的 `data/app.sqlite3`，应用项目注册的迁移。 [SQLite 接入说明](.agents/skills/rust-server-adapter/assets/server-sqlite/server/README.md)
+创建 Workspace 成员时，服务 crate 位于 `<项目 ID>_server/server/`。按表单确认项目后，使用 Workspace 的开发入口，或在服务 crate 目录执行 `cargo run`。同一目录下可用 `cargo test` 运行服务测试。锁文件遵循共用 `rust.dependency-review` 策略（默认忽略 `Cargo.lock`，仅在显式跟踪锁文件时使用 `--locked`）。
 
-GraphQL、WebSocket 和 SSE 可在创建表单中独立多选，默认全部关闭，可与 SQLite 一起使用。自动化创建在 `adapterOptions["rust-server"].serverProtocols` 传入 `graphql`、`websocket`、`sse` 中所需的值，例如 `["graphql", "sse"]`。所选项写入成员 Cargo 的默认 features，`/docs` 和 `/openapi.json` 会列出已启用的入口。
+创建时可选 SQLite、PostgreSQL、MySQL、MongoDB，内存或 Redis 缓存，RabbitMQ、Kafka、NATS JetStream、RocketMQ，S3 兼容存储、阿里云 OSS、腾讯云 COS。GraphQL、WebSocket、SSE 和 gRPC 可独立多选。日志可输出到控制台、轮转文件或两者。默认仅启用控制台日志。通过 `adapterOptions["rust-server"]` 传递所选项。 [基础设施与配置](.agents/skills/rust-server-adapter/references/infrastructure.md)
 
 | 选项 | 默认入口 | 可验证的行为 |
 | --- | --- | --- |
 | GraphQL | `POST /graphql` | 发送 JSON 查询 `{ health { status version } }`，返回服务状态和版本 |
 | WebSocket | `GET /ws` | 升级连接后发送文本 `ping`，收到文本 `pong` |
 | SSE | `GET /sse` | 连接时发送一条 `health` 事件，之后每 5 秒发送一次 |
+| gRPC | `127.0.0.1:50051` | 通过 `BIFANG_GRPC_LISTEN_ADDR` 配置监听，提供 `grpc.health.v1.Health/Watch` 健康流 |
 
 ```sh
 curl -fsS http://127.0.0.1:8080/healthz

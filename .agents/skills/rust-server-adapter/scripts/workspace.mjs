@@ -3,15 +3,112 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const manifestPaths = ['Cargo.toml', 'server/Cargo.toml'];
-const protocols = ['graphql', 'websocket', 'sse'];
-const serverFiles = [
-  '.gitignore', 'Cargo.toml', 'Cargo.lock', 'server/Cargo.toml', 'server/README.md', 'server/src/main.rs',
-  ...protocols.map(protocol => 'server/src/' + protocol + '.rs'),
-];
+const fieldOptions = JSON.parse(fs.readFileSync(
+  new URL('../references/creation-form.json', import.meta.url), 'utf8',
+)).fields;
+const optionValues = field => field.options.map(option => option.value);
+const [databaseField, protocolsField, ...providerFields] = fieldOptions;
+const protocols = optionValues(protocolsField);
+const providerFeatures = { serverCache: 'cache-', serverMq: 'mq-', serverStorage: 'storage-' };
+const serverSource = new URL('../assets/server/server/src/', import.meta.url);
+const serverFiles = ['.gitignore', 'Cargo.toml', 'server/Cargo.toml', 'server/README.md'];
 const sqliteFiles = [
-  '.gitignore', 'Cargo.toml', 'Cargo.lock', 'server/Cargo.toml', 'server/README.md',
+  '.gitignore', 'Cargo.toml', 'server/Cargo.toml', 'server/README.md',
   'server/src/sqlite.rs', 'server/src/sqlite/migration.rs',
 ];
+const baseDependencies = new Set([
+  'axum', 'rust-embed', 'scalar_api_reference', 'serde_json', 'tokio',
+  'tower', 'tower-http', 'tracing', 'tracing-subscriber', 'uuid',
+]);
+const featureDependencies = {
+  graphql: ['async-graphql', 'async-graphql-axum'],
+  websocket: [],
+  sse: ['tokio-stream'],
+  grpc: ['tonic', 'tonic-health', 'tokio-stream'],
+  postgres: ['sea-orm', 'sea-orm-migration', 'rustls'],
+  mysql: ['sea-orm', 'sea-orm-migration', 'rustls'],
+  mongo: ['mongodb', 'rustls'],
+  'cache-memory': [],
+  'cache-redis': ['redis', 'rustls'],
+  'mq-rabbitmq': ['lapin', 'futures-util', 'rustls'],
+  'mq-kafka': ['rdkafka'],
+  'mq-nats': ['async-nats', 'futures-util', 'rustls'],
+  'mq-rocketmq': [
+    'rocketmq-client-rust', 'rocketmq-model', 'rocketmq-error', 'rocketmq-protocol',
+    'rocketmq-transport', 'rocketmq-runtime', 'rocketmq-observability', 'rustls',
+  ],
+  'storage-s3': ['opendal', 'futures-util', 'rustls'],
+  'storage-aliyun': ['opendal', 'futures-util', 'rustls'],
+  'storage-cos': ['opendal', 'futures-util', 'rustls'],
+  'log-file': ['tracing-appender'],
+};
+const baseSources = ['server/src/main.rs', 'server/src/lib.rs', 'server/src/http_baseline.rs'];
+const featureSources = {
+  graphql: ['server/src/graphql.rs'],
+  websocket: ['server/src/websocket.rs'],
+  sse: ['server/src/sse.rs'],
+  grpc: ['server/src/grpc.rs'],
+  postgres: ['server/src/sql_database.rs'],
+  mysql: ['server/src/sql_database.rs'],
+  mongo: ['server/src/mongo_database.rs'],
+  'cache-memory': ['server/src/cache.rs'],
+  'cache-redis': ['server/src/cache.rs'],
+  'mq-rabbitmq': ['server/src/message_queue.rs', 'server/src/message_queue/rabbitmq.rs'],
+  'mq-kafka': ['server/src/message_queue.rs', 'server/src/message_queue/kafka.rs'],
+  'mq-nats': ['server/src/message_queue.rs', 'server/src/message_queue/nats.rs'],
+  'mq-rocketmq': ['server/src/message_queue.rs', 'server/src/message_queue/rocketmq.rs'],
+  'storage-s3': ['server/src/object_storage.rs'],
+  'storage-aliyun': ['server/src/object_storage.rs'],
+  'storage-cos': ['server/src/object_storage.rs'],
+};
+
+function developmentCorsOrigins(backendClients = []) {
+  const origins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+  for (const client of backendClients) {
+    if (client?.id === 'tauri.adapter') origins.push('http://localhost:1420', 'http://127.0.0.1:1420');
+    if (client?.id === 'nsh.adapter' && Array.isArray(client.targetPlatforms) && client.targetPlatforms.includes('web')) {
+      origins.push('http://127.0.0.1:8790', 'http://localhost:8790');
+    }
+  }
+  return [...new Set(origins)].join(',');
+}
+
+function pruneWorkspaceCargo(source, activeDeps) {
+  let inDeps = false;
+  return source.split('\n').filter(line => {
+    const trimmed = line.trim();
+    if (/^\[.+\]$/u.test(trimmed)) {
+      inDeps = trimmed === '[workspace.dependencies]';
+      return true;
+    }
+    if (!inDeps || !trimmed || trimmed.startsWith('#')) return true;
+    const match = /^([A-Za-z0-9_-]+)[ \t]*=/u.exec(trimmed);
+    return !match || activeDeps.has(match[1]);
+  }).join('\n');
+}
+
+function pruneServerCargo(source, enabledSet, activeDeps) {
+  let section = '';
+  const hasTls = activeDeps.has('rustls');
+  return source.split('\n').map(line => {
+    const trimmed = line.trim();
+    if (/^\[.+\]$/u.test(trimmed)) {
+      section = trimmed;
+      return line;
+    }
+    if (section === '[features]') {
+      const match = /^([A-Za-z0-9_-]+)[ \t]*=/u.exec(trimmed);
+      if (!match || match[1] === 'default') return line;
+      if (match[1] === 'provider-tls') return hasTls ? line : 'provider-tls = []';
+      return enabledSet.has(match[1]) ? line : match[1] + ' = []';
+    }
+    if (section === '[dependencies]') {
+      const match = /^([A-Za-z0-9_-]+)(?:\.workspace)?[ \t]*=/u.exec(trimmed);
+      if (match && !activeDeps.has(match[1])) return null;
+    }
+    return line;
+  }).filter(line => line !== null).join('\n');
+}
 const markerTable = /^[ \t]*\[package\.metadata\.bifang-harness\][ \t]*(?:#[^\r\n]*)?\r?\n([\s\S]*?)(?=^[ \t]*\[|$(?![\s\S]))/mu;
 const marker = /^[ \t]*adapter[ \t]*=[ \t]*(["'])rust-server\1[ \t]*(?:#[^\r\n]*)?\r?$/mu;
 const hasMarker = source => typeof source === 'string' && marker.test(markerTable.exec(source)?.[1] ?? '');
@@ -40,44 +137,92 @@ export function validateOptions({ identity, options = {} }) {
   if (!Array.isArray(targetPlatforms) || targetPlatforms.length !== 1 || targetPlatforms[0] !== 'server') {
     throw new Error('Rust Server 的目标平台应为 server');
   }
-  const unknown = Object.keys(options).filter(key => key !== 'serverDatabase' && key !== 'serverProtocols');
+  const unknown = Object.keys(options).filter(key => !fieldOptions.some(field => field.id === key));
   if (unknown.length) throw new Error('Rust Server 未知创建参数：' + unknown.join('、'));
-  const { serverDatabase = 'none', serverProtocols = [] } = options;
-  if (serverDatabase !== 'none' && serverDatabase !== 'sqlite') {
-    throw new Error('Rust Server 的 serverDatabase 只支持 none 或 sqlite');
+  const choices = {};
+  for (const field of [databaseField, ...providerFields]) {
+    const selected = Object.hasOwn(options, field.id) ? options[field.id] : field.default;
+    if (!optionValues(field).includes(selected)) {
+      throw new Error('Rust Server 的 ' + field.id + ' 请选择 ' + optionValues(field).join('、'));
+    }
+    choices[field.id] = selected;
   }
+  const { serverProtocols = [] } = options;
   if (!Array.isArray(serverProtocols) || new Set(serverProtocols).size !== serverProtocols.length
     || serverProtocols.some(protocol => !protocols.includes(protocol))) {
-    throw new Error('Rust Server 的 serverProtocols 请选择 graphql、websocket 或 sse，且不能重复');
+    throw new Error('Rust Server 的 serverProtocols 请选择 ' + protocols.join('、') + '，且不能重复');
   }
-  return { serverDatabase, serverProtocols: protocols.filter(protocol => serverProtocols.includes(protocol)) };
+  return { ...choices, serverProtocols: protocols.filter(protocol => serverProtocols.includes(protocol)) };
 }
 
-export function initialize({ root, identity, options }) {
-  const { serverDatabase, serverProtocols } = validateOptions({ identity, options });
+export function initialize({ root, identity, options, backendClients = [] }) {
+  const selected = validateOptions({ identity, options });
+  const { serverDatabase, serverProtocols, serverLog } = selected;
   const packageName = identity.projectId + '_server';
+  const enabled = [...serverProtocols];
+  if (serverDatabase !== 'none' && serverDatabase !== 'sqlite') enabled.push(serverDatabase);
+  for (const [key, prefix] of Object.entries(providerFeatures)) {
+    if (selected[key] !== 'none') enabled.push(prefix + selected[key]);
+  }
+  if (serverLog !== 'console') enabled.push('log-file');
+
+  const enabledSet = new Set(enabled);
+  const activeDeps = new Set(baseDependencies);
+  if (serverDatabase === 'sqlite') {
+    activeDeps.add('sea-orm');
+    activeDeps.add('sea-orm-migration');
+  }
+  for (const feature of enabled) {
+    for (const dep of featureDependencies[feature] ?? []) activeDeps.add(dep);
+  }
   const files = new Map(serverFiles.map(file => [file, 'server']));
+  for (const file of baseSources) files.set(file, 'server');
+  for (const feature of enabled) {
+    for (const file of featureSources[feature] ?? []) files.set(file, 'server');
+  }
   if (serverDatabase === 'sqlite') {
     for (const file of sqliteFiles) files.set(file, 'server-sqlite');
   }
+  const devCors = developmentCorsOrigins(backendClients);
   for (const [file, template] of files) {
     let source = fs.readFileSync(new URL('../assets/' + template + '/' + file, import.meta.url), 'utf8');
-    if (file === 'server/Cargo.toml' && serverProtocols.length) {
-      const defaults = /^default = \[\]$/mu;
-      if (!defaults.test(source)) throw new Error('Rust Server 模板缺少默认协议 feature 配置');
-      source = source.replace(defaults, 'default = [' + serverProtocols.map(protocol => JSON.stringify(protocol)).join(', ') + ']');
+    if (file === 'Cargo.toml') {
+      source = pruneWorkspaceCargo(source, activeDeps);
+    }
+    if (file === 'server/Cargo.toml') {
+      if (enabled.length) {
+        const defaults = /^default = \[\]$/mu;
+        if (!defaults.test(source)) throw new Error('Rust Server 模板缺少默认 feature 配置');
+        source = source.replace(defaults, 'default = [' + enabled.map(feature => JSON.stringify(feature)).join(', ') + ']');
+      }
+      source = pruneServerCargo(source, enabledSet, activeDeps);
+    }
+    if (file === 'server/src/http_baseline.rs') {
+      const logOutput = 'const LOG_OUTPUT: &str = "console";';
+      if (!source.includes(logOutput)) throw new Error('Rust Server 模板缺少日志输出配置');
+      source = source.replace(logOutput, 'const LOG_OUTPUT: &str = ' + JSON.stringify(serverLog) + ';');
+      const corsDefault = 'const DEFAULT_DEV_CORS_ORIGINS: &str = "";';
+      if (!source.includes(corsDefault)) throw new Error('Rust Server 模板缺少开发态 CORS 配置');
+      source = source.replace(corsDefault, 'const DEFAULT_DEV_CORS_ORIGINS: &str = ' + JSON.stringify(devCors) + ';');
     }
     if (serverDatabase === 'sqlite' && file === 'server/src/main.rs') {
-      const startup = '    let router = app();';
-      if (!source.includes(startup)) throw new Error('Rust Server 模板缺少路由启动入口');
-      source = 'mod sqlite;\n\n' + source.replace(startup,
-        '    let router = app().layer(axum::Extension(sqlite::connect().await?));');
+      const startup = 'async fn configure_infrastructure(router: Router) -> Result<Router, Box<dyn Error>> {';
+      if (!source.includes(startup)) throw new Error('Rust Server 模板缺少数据库启动入口');
+      const modules = 'mod http_baseline;';
+      if (!source.includes(modules)) throw new Error('Rust Server 模板缺少模块入口');
+      source = source.replace(modules, modules + '\nmod sqlite;').replace(startup, startup +
+        '\n    let router = router.layer(axum::Extension(sqlite::connect().await?));');
     }
     const destination = path.join(root, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.writeFileSync(destination, source.replaceAll('bifang_example_server', packageName), { flag: 'wx' });
   }
-  return { member: '.', packageName, serverDatabase, serverProtocols };
+  fs.copyFileSync(
+    new URL('../references/infrastructure.md', import.meta.url),
+    path.join(root, 'server/INFRASTRUCTURE.md'),
+    fs.constants.COPYFILE_EXCL,
+  );
+  return { member: '.', packageName, ...selected };
 }
 
 export function detect({ directory, technologies, files }) {

@@ -11,11 +11,33 @@ async-graphql = { version = "=7.2.1", default-features = false }
 async-graphql-axum = "=7.2.1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 # Keep Scalar's assets inside the executable even in development builds.
-rust-embed = { version = "8.11.0", features = ["debug-embed"] }
+rust-embed = { version = "8.14.0", features = ["debug-embed"] }
 scalar_api_reference = "0.2.36"
-sea-orm = { version = "=2.0.4", default-features = false, features = ["macros", "runtime-tokio", "sqlx-sqlite"] }
-sea-orm-migration = { version = "=2.0.4", default-features = false, features = ["runtime-tokio", "sqlx-sqlite"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt"] }
 tokio-stream = { version = "0.1.19", features = ["sync", "time"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
+async-nats = { version = "0.53.0", default-features = false, features = ["jetstream", "aws-lc-rs"] }
+futures-util = "0.3.34"
+lapin = { version = "4.13.0", features = ["tokio"] }
+mongodb = { version = "=3.10.2", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
+opendal = { version = "=0.59.5", default-features = false, features = ["http-transport-reqwest", "executors-tokio"] }
+rdkafka = { version = "0.40.0", default-features = false, features = ["tokio", "cmake-build", "ssl-vendored", "libz"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs"] }
+redis = { version = "=1.8.4", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots", "connection-manager"] }
+rocketmq-client-rust = { version = "=1.1.0", default-features = false }
+rocketmq-model = "=1.1.0"
+rocketmq-error = "=1.1.0"
+rocketmq-protocol = "=1.1.0"
+rocketmq-transport = { version = "=1.1.0", default-features = false, features = ["tls"] }
+rocketmq-runtime = { version = "=1.1.0", default-features = false }
+rocketmq-observability = { version = "=1.1.0", default-features = false }
+sea-orm = { version = "=2.0.4", default-features = false, features = ["macros"] }
+sea-orm-migration = { version = "=2.0.4", default-features = false }
+tonic = { version = "0.14.9", default-features = false, features = ["router", "server"] }
+tonic-health = "0.14.9"
+tower-http = { version = "0.7.1", features = ["catch-panic", "cors"] }
+tracing = "0.1.44"
+tracing-appender = "0.2.5"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+uuid = { version = "1.29.3", features = ["v4"] }

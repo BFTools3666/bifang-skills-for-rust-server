@@ -30,7 +30,7 @@ async function healthy(base, endpoint, version, signal) {
 
 export async function smoke(executable, { cwd, version }) {
   const windowsRoot = Object.entries(process.env).find(([key]) => key.toUpperCase() === 'SYSTEMROOT');
-  const env = { ...(windowsRoot ? Object.fromEntries([windowsRoot]) : {}), BIFANG_LISTEN_ADDR: '127.0.0.1:0' };
+  const env = { ...(windowsRoot ? Object.fromEntries([windowsRoot]) : {}), BIFANG_LISTEN_ADDR: '127.0.0.1:0', BIFANG_GRPC_LISTEN_ADDR: '127.0.0.1:0', BIFANG_PACKAGE_SMOKE: '1' };
   const child = spawn(executable, [], { cwd, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   const closed = new Promise(resolve => child.once('close', resolve));
   const signal = AbortSignal.timeout(10_000);

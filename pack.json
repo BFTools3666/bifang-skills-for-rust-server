@@ -7,12 +7,23 @@
     {
       "id": "rust-server.adapter",
       "title": "Rust HTTP 服务项目适配器",
-      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "SQLite", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送"],
+      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-adapter/SKILL.md",
       "creationForm": "references/creation-form.json",
       "requires": ["rust.best-practices"],
-      "includes": ["rust-server.package"],
+      "includes": [
+        "rust-server.package",
+        "rust-server.graphql",
+        "rust-server.persistence",
+        "rust-server.mongodb",
+        "rust-server.cache",
+        "rust-server.message-queue",
+        "rust-server.object-storage",
+        "rust-server.grpc",
+        "rust-server.logging",
+        "rust-server.http-middleware"
+      ],
       "projectEntry": true,
       "memberSuffix": "server",
       "workspaceLayout": "flat",
@@ -60,6 +71,62 @@
       "keywords": ["SeaORM", "ORM", "SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-persistence/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.mongodb",
+      "title": "Rust Server MongoDB 文档仓储",
+      "keywords": ["MongoDB", "BSON", "mongodb", "文档库", "租户隔离", "乐观锁"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-mongodb/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.cache",
+      "title": "Rust Server 内存与 Redis 缓存",
+      "keywords": ["缓存", "Redis", "内存缓存", "LRU", "TTL"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-cache/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.message-queue",
+      "title": "Rust Server 消息队列",
+      "keywords": ["MQ", "消息队列", "RabbitMQ", "Kafka", "NATS", "JetStream", "RocketMQ", "消息确认", "消息消费"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-message-queue/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.object-storage",
+      "title": "Rust Server 对象存储",
+      "keywords": ["对象存储", "S3", "MinIO", "阿里云 OSS", "腾讯云 COS", "OpenDAL"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-object-storage/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.grpc",
+      "title": "Rust Server gRPC 服务端流",
+      "keywords": ["gRPC", "Tonic", "服务端流", "Health Watch", "Protobuf"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-grpc/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.logging",
+      "title": "Rust Server 结构化日志",
+      "keywords": ["日志", "tracing", "JSON 日志", "文件轮转", "访问日志"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-logging/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.http-middleware",
+      "title": "Rust Server HTTP 中间件",
+      "keywords": ["Axum 中间件", "Tower HTTP", "CORS", "Request ID", "限流", "错误恢复"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-http-middleware/SKILL.md",
       "requires": ["rust-server.adapter"]
     },
     {

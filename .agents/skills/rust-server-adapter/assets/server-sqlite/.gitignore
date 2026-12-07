@@ -1,3 +1,6 @@
 /target/
+/Cargo.lock
 /server/data/
 /data/
+/logs/
+/server/logs/

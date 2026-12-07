@@ -1,3 +1,5 @@
+#![cfg_attr(feature = "mq-rocketmq", recursion_limit = "256")]
+
 use std::{env, error::Error, io, net::SocketAddr};
 
 use axum::{Json, Router, body::Bytes, http::header, response::Html, routing::get};
@@ -6,6 +8,9 @@ use tokio::net::TcpListener;
 
 #[cfg(feature = "graphql")]
 mod graphql;
+#[cfg(feature = "grpc")]
+mod grpc;
+mod http_baseline;
 #[cfg(feature = "sse")]
 mod sse;
 #[cfg(feature = "websocket")]
@@ -39,24 +44,125 @@ async fn main() -> Result<(), Box<dyn Error>> {
             format!("invalid BIFANG_LISTEN_ADDR: {error}"),
         )
     })?;
+    let uses_external_infrastructure = cfg!(any(
+        feature = "postgres",
+        feature = "mysql",
+        feature = "mongo",
+        feature = "cache-redis",
+        feature = "mq-rabbitmq",
+        feature = "mq-kafka",
+        feature = "mq-nats",
+        feature = "mq-rocketmq",
+        feature = "storage-s3",
+        feature = "storage-aliyun",
+        feature = "storage-cos",
+    ));
+    if uses_external_infrastructure
+        && env::var_os("BIFANG_PACKAGE_SMOKE").as_deref() == Some(std::ffi::OsStr::new("1"))
+    {
+        if !address.ip().is_loopback() || address.port() != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "archive smoke needs a dynamic loopback address",
+            )
+            .into());
+        }
+        let listener = TcpListener::bind(address).await?;
+        eprintln!("listening on {}", listener.local_addr()?);
+        axum::serve(listener, health_routes())
+            .with_graceful_shutdown(shutdown_signal()?)
+            .await?;
+        return Ok(());
+    }
+
+    #[cfg(feature = "provider-tls")]
+    bifang_example_server::initialize_tls();
+    let _logging = http_baseline::Logging::init()?;
     let listener = TcpListener::bind(address).await?;
+    #[cfg(feature = "grpc")]
+    let grpc_listener = grpc::bind().await?;
     let shutdown = shutdown_signal()?;
-    let router = app();
+    let router = configure_infrastructure(http_baseline::configure(app())?).await?;
+    #[cfg(any(
+        feature = "mq-rabbitmq",
+        feature = "mq-kafka",
+        feature = "mq-nats",
+        feature = "mq-rocketmq"
+    ))]
+    let queue = bifang_example_server::message_queue::connect().await?;
+    #[cfg(any(
+        feature = "mq-rabbitmq",
+        feature = "mq-kafka",
+        feature = "mq-nats",
+        feature = "mq-rocketmq"
+    ))]
+    let router = router.layer(axum::Extension(queue.clone()));
+    #[cfg(any(feature = "websocket", feature = "sse", feature = "grpc"))]
+    let (signal, receiver) = tokio::sync::watch::channel(false);
     #[cfg(any(feature = "websocket", feature = "sse"))]
-    let (router, shutdown) = {
-        let (signal, receiver) = tokio::sync::watch::channel(false);
-        let router = router.layer(axum::Extension(ProtocolShutdown(receiver)));
-        let shutdown = async move {
-            shutdown.await;
-            signal.send_replace(true);
-        };
-        (router, shutdown)
+    let router = router.layer(axum::Extension(ProtocolShutdown(receiver.clone())));
+    #[cfg(all(not(feature = "grpc"), any(feature = "websocket", feature = "sse")))]
+    drop(receiver);
+    #[cfg(any(feature = "websocket", feature = "sse", feature = "grpc"))]
+    let shutdown = async move {
+        shutdown.await;
+        signal.send_replace(true);
     };
     eprintln!("listening on {}", listener.local_addr()?);
-    axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    let http = axum::serve(listener, router).with_graceful_shutdown(shutdown);
+    #[cfg(feature = "grpc")]
+    let served = {
+        eprintln!("gRPC listening on {}", grpc_listener.local_addr()?);
+        tokio::try_join!(async { http.await }, grpc::serve(grpc_listener, receiver)).map(|_| ())
+    };
+    #[cfg(not(feature = "grpc"))]
+    let served = http.await;
+    #[cfg(any(
+        feature = "mq-rabbitmq",
+        feature = "mq-kafka",
+        feature = "mq-nats",
+        feature = "mq-rocketmq"
+    ))]
+    let closed = queue.close().await;
+    served?;
+    #[cfg(any(
+        feature = "mq-rabbitmq",
+        feature = "mq-kafka",
+        feature = "mq-nats",
+        feature = "mq-rocketmq"
+    ))]
+    closed.map_err(|error| -> Box<dyn Error> { error })?;
     Ok(())
+}
+
+async fn configure_infrastructure(router: Router) -> Result<Router, Box<dyn Error>> {
+    #[cfg(any(feature = "postgres", feature = "mysql"))]
+    let router = router.layer(axum::Extension(
+        bifang_example_server::sql_database::connect().await?,
+    ));
+    #[cfg(feature = "mongo")]
+    let router = router.layer(axum::Extension(
+        bifang_example_server::mongo_database::connect().await?,
+    ));
+    #[cfg(any(feature = "cache-memory", feature = "cache-redis"))]
+    let router = router.layer(axum::Extension(std::sync::Arc::new(
+        bifang_example_server::cache::Cache::connect().await?,
+    )));
+    #[cfg(any(
+        feature = "storage-s3",
+        feature = "storage-aliyun",
+        feature = "storage-cos"
+    ))]
+    let router = router.layer(axum::Extension(
+        bifang_example_server::object_storage::ObjectStorage::from_env()?,
+    ));
+    Ok(router)
+}
+
+fn health_routes() -> Router {
+    Router::new()
+        .route(LIVENESS_PATH, get(health))
+        .route(HEALTH_CHECK_PATH, get(health))
 }
 
 fn app() -> Router {
@@ -67,9 +173,7 @@ fn app() -> Router {
     let scalar_script = Bytes::from(
         scalar_api_reference::get_asset("scalar.js").expect("Scalar ships its JavaScript bundle"),
     );
-    let router = Router::new()
-        .route(LIVENESS_PATH, get(health))
-        .route(HEALTH_CHECK_PATH, get(health))
+    let router = health_routes()
         .route(OPENAPI_PATH, get(openapi))
         .route("/docs", get(move || async { Html(docs) }))
         .route(

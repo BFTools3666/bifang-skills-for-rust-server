@@ -1,11 +1,40 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildRoute, collectArtifacts as collectBinary, hostTarget } from './cargo-build.mjs';
 import { readBounded, readZip, writeZip } from './archive.mjs';
 import { smoke } from './smoke.mjs';
 
-const config = { name: 'server.env.example', mode: 0o644, data: Buffer.from('BIFANG_LISTEN_ADDR=127.0.0.1:8080\n') };
+function envExampleFor(manifestPath) {
+  const lines = ['BIFANG_LISTEN_ADDR=127.0.0.1:8080'];
+  const text = readFileSync(manifestPath, 'utf8');
+  const match = /^default[ \t]*=[ \t]*\[([^\]]*)\]/mu.exec(text);
+  const enabled = new Set(match ? [...match[1].matchAll(/"([^"]+)"/gu)].map(([, name]) => name) : []);
+  if (enabled.has('postgres') || enabled.has('mysql')) lines.push('BIFANG_DATABASE_URL=');
+  if (enabled.has('mongo')) lines.push('BIFANG_DATABASE_URL=', 'BIFANG_MONGODB_DATABASE=');
+  if (enabled.has('cache-redis')) lines.push('BIFANG_REDIS_URL=');
+  if (enabled.has('mq-rabbitmq')) lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=');
+  if (enabled.has('mq-kafka')) lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=', 'BIFANG_MQ_GROUP=');
+  if (enabled.has('mq-nats')) lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=', 'BIFANG_MQ_GROUP=', 'BIFANG_MQ_STREAM=');
+  if (enabled.has('mq-rocketmq')) {
+    lines.push('BIFANG_MQ_ADDRESS=', 'BIFANG_MQ_TOPIC=', 'BIFANG_MQ_GROUP=', 'BIFANG_MQ_PRODUCER_GROUP=');
+  }
+  if (enabled.has('storage-s3') || enabled.has('storage-aliyun') || enabled.has('storage-cos')) {
+    lines.push(
+      'BIFANG_STORAGE_ENDPOINT=', 'BIFANG_STORAGE_BUCKET=',
+      'BIFANG_STORAGE_ACCESS_KEY_ID=', 'BIFANG_STORAGE_ACCESS_KEY_SECRET=',
+    );
+    if (enabled.has('storage-s3')) lines.push('BIFANG_STORAGE_REGION=us-east-1');
+  }
+  if (enabled.has('grpc')) lines.push('BIFANG_GRPC_LISTEN_ADDR=127.0.0.1:50051');
+  if (enabled.has('log-file')) lines.push('BIFANG_LOG_DIR=logs');
+  return lines.join('\n') + '\n';
+}
+
+function configEntry(route) {
+  const body = typeof route?.envExample === 'string' ? route.envExample : 'BIFANG_LISTEN_ADDR=127.0.0.1:8080\n';
+  return { name: 'server.env.example', mode: 0o644, data: Buffer.from(body) };
+}
 
 export function packageTargets() {
   return hostTarget ? [hostTarget] : [];
@@ -22,6 +51,7 @@ export async function ship(context) {
     ...route,
     archive: route.binary + '-' + stage + '-' + target.replace('/', '-') + '.zip',
     buildOutputEnv: 'BIFANG_BUILD_OUTPUT',
+    envExample: envExampleFor(route.manifestPath),
   };
 }
 
@@ -29,7 +59,7 @@ export function collectArtifacts({ route, stdout, buildOutput }) {
   if (!buildOutput) throw new Error('Rust Server 发布包需要本轮构建输出目录');
   const [executable] = collectBinary({ route, stdout });
   const archive = path.join(buildOutput, route.archive);
-  writeZip(archive, [{ name: route.executable, mode: 0o755, data: readBounded(executable) }, config]);
+  writeZip(archive, [{ name: route.executable, mode: 0o755, data: readBounded(executable) }, configEntry(route)]);
   return [archive];
 }
 
@@ -37,6 +67,7 @@ export async function verifyArtifacts({ route, artifacts }) {
   if (artifacts.length !== 1 || path.basename(artifacts[0]) !== route.archive) {
     throw new Error('Rust Server 归档应包含唯一发布 ZIP');
   }
+  const config = configEntry(route);
   const expected = [{ name: route.executable, mode: 0o755 }, config];
   const [executable, example] = readZip(artifacts[0], expected);
   if (!example.equals(config.data)) throw new Error('Rust Server 归档启动配置示例不匹配');
@@ -47,7 +78,7 @@ export async function verifyArtifacts({ route, artifacts }) {
     const health = await smoke(file, { cwd: scratch, version: route.version });
     return {
       triple: route.triple, version: route.version, entries: expected.map(entry => entry.name),
-      startup: { executable: route.executable, listenEnv: 'BIFANG_LISTEN_ADDR' }, health,
+      startup: { executable: route.executable, listenEnv: 'BIFANG_LISTEN_ADDR', scope: 'loopback-health' }, health,
     };
   } finally {
     rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });

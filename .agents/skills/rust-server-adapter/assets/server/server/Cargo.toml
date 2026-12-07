@@ -13,16 +13,56 @@ default = []
 graphql = ["dep:async-graphql", "dep:async-graphql-axum"]
 websocket = ["axum/ws", "tokio/sync"]
 sse = ["dep:tokio-stream", "tokio/sync", "tokio/time"]
+grpc = ["dep:tonic", "dep:tonic-health", "dep:tokio-stream", "tokio-stream/net", "tokio/sync"]
+postgres = ["dep:sea-orm", "dep:sea-orm-migration", "sea-orm/sqlx-postgres", "sea-orm/runtime-tokio-rustls", "sea-orm-migration/sqlx-postgres", "sea-orm-migration/runtime-tokio-rustls", "provider-tls"]
+mysql = ["dep:sea-orm", "dep:sea-orm-migration", "sea-orm/sqlx-mysql", "sea-orm/runtime-tokio-rustls", "sea-orm-migration/sqlx-mysql", "sea-orm-migration/runtime-tokio-rustls", "provider-tls"]
+mongo = ["dep:mongodb", "provider-tls"]
+cache-memory = []
+cache-redis = ["dep:redis", "tokio/time", "provider-tls"]
+mq-rabbitmq = ["dep:lapin", "dep:futures-util", "tokio/time", "tokio/sync", "provider-tls"]
+mq-kafka = ["dep:rdkafka", "tokio/time", "tokio/sync"]
+mq-nats = ["dep:async-nats", "dep:futures-util", "tokio/time", "tokio/sync", "provider-tls"]
+mq-rocketmq = ["dep:rocketmq-client-rust", "dep:rocketmq-model", "dep:rocketmq-error", "dep:rocketmq-protocol", "dep:rocketmq-transport", "dep:rocketmq-runtime", "dep:rocketmq-observability", "tokio/time", "tokio/sync", "provider-tls"]
+storage-s3 = ["dep:opendal", "dep:futures-util", "opendal/services-s3", "provider-tls"]
+storage-aliyun = ["dep:opendal", "dep:futures-util", "opendal/services-oss", "provider-tls"]
+storage-cos = ["dep:opendal", "dep:futures-util", "opendal/services-cos", "provider-tls"]
+log-file = ["dep:tracing-appender"]
+
+provider-tls = ["dep:rustls"]
 
 [dependencies]
 async-graphql = { workspace = true, optional = true }
 async-graphql-axum = { workspace = true, optional = true }
-axum.workspace = true
+axum = { workspace = true, features = ["matched-path"] }
 rust-embed.workspace = true
 scalar_api_reference.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
 tokio-stream = { workspace = true, optional = true }
+async-nats = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+lapin = { workspace = true, optional = true }
+mongodb = { workspace = true, optional = true }
+opendal = { workspace = true, optional = true }
+rdkafka = { workspace = true, optional = true }
+redis = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+rocketmq-client-rust = { workspace = true, optional = true }
+rocketmq-model = { workspace = true, optional = true }
+rocketmq-error = { workspace = true, optional = true }
+rocketmq-protocol = { workspace = true, optional = true }
+rocketmq-transport = { workspace = true, optional = true }
+rocketmq-runtime = { workspace = true, optional = true }
+rocketmq-observability = { workspace = true, optional = true }
+sea-orm = { workspace = true, optional = true }
+sea-orm-migration = { workspace = true, optional = true }
+tonic = { workspace = true, optional = true }
+tonic-health = { workspace = true, optional = true }
+tower-http.workspace = true
+tracing.workspace = true
+tracing-appender = { workspace = true, optional = true }
+tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tower.workspace = true

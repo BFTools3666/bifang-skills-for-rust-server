@@ -7,9 +7,9 @@ description: 创建、接入或维护毕方 Harness 的 Axum/Tokio HTTP 服务�
 
 从项目的实际 `Cargo.toml` 和二进制入口确认 Axum Router、应用状态和外部依赖。新项目由 [创建表单](references/creation-form.json) 选择 `server`，从 [服务模板](assets/server/server/README.md) 生成 Cargo 工作区和服务包。作为 Harness Monorepo 成员创建时，依赖和成员并入 Workspace 根 Cargo 工作区。
 
-`serverDatabase` 默认为 `none`。选择 `sqlite` 会生成 SeaORM 依赖、SQLite 连接和迁移入口。服务启动时为运行目录的 `data/app.sqlite3` 应用已注册的迁移。初始迁移列表为空，由下游项目按实际数据模型登记。 [SQLite 模板](assets/server-sqlite/server/README.md)
+创建时按 [基础设施与配置](references/infrastructure.md) 选择数据库、缓存、MQ、对象存储、日志及协议。默认只启用控制台日志。SQLite 提供中性迁移入口，其他数据库按配置初始化。GraphQL、WebSocket、SSE 和 gRPC 可独立多选，由 Cargo features 控制。WebSocket、SSE 与 Scalar 的业务验收见 [HTTP 协议与 API 文档](references/http-protocols.md)。
 
-`serverProtocols` 默认使用空数组。创建时可独立选择 `graphql`、`websocket`、`sse`，生成项目会把选项写入成员 Cargo 的默认 features。GraphQL 使用 `async-graphql` 和 `async-graphql-axum`，WebSocket 使用 Axum 的 `ws` feature，SSE 使用 Axum 和 `tokio-stream`。按 [HTTP 协议与 API 文档](references/http-protocols.md) 实施和验收 WebSocket、SSE 或 Scalar。
+按任务读取 [关系型数据库](../rust-server-persistence/SKILL.md)、[MongoDB](../rust-server-mongodb/SKILL.md)、[缓存](../rust-server-cache/SKILL.md)、[消息队列](../rust-server-message-queue/SKILL.md)、[对象存储](../rust-server-object-storage/SKILL.md)、[gRPC](../rust-server-grpc/SKILL.md)、[结构化日志](../rust-server-logging/SKILL.md)、[HTTP 中间件](../rust-server-http-middleware/SKILL.md) 对应的专项 Skill。
 
 先读 [服务开发与接入](references/downstream.md)，按其中的运行合同工作。Rust HTTP API 文档界面统一使用 Scalar，新项目默认提供 `/docs` 和 `/openapi.json`。既有项目接入 Scalar 时沿用已有的 OpenAPI 生成方式、合同入口与访问控制。修改接口或数据语义前，依据项目流程确认调用者、权限、请求与响应、错误和迁移影响，同步 OpenAPI 与适用的 GraphQL SDL。
 

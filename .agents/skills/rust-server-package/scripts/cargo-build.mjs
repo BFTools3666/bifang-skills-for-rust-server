@@ -20,12 +20,10 @@ export async function buildRoute({ root, skillResource }, profile) {
   const { readDependencyLockPolicy } = await import(skillResource('rust.dependency-review',
     'scripts/project_lock_policy.mjs').href);
   const policy = readDependencyLockPolicy(workspaceRoot);
-  const standaloneLock = !path.relative(realpathSync(root), workspaceRoot) &&
-    lstatSync(path.join(workspaceRoot, 'Cargo.lock'), { throwIfNoEntry: false })?.isFile();
   const args = ['build', '--manifest-path', manifestPath, '-p', packageName, '--bin', binary,
     '--target', triple, '--message-format=json-render-diagnostics'];
   if (profile === 'release') args.push('--release');
-  if (policy === 'tracked' || standaloneLock) args.push('--locked');
+  if (policy === 'tracked') args.push('--locked');
 
   const { resolveCargoDeviceTarget } = await import(skillResource('rust.core', 'scripts/cargo_device_config.mjs').href);
   const artifactRoot = resolveCargoDeviceTarget({ projectRoot: workspaceRoot, manifestPath, buildDirectory: cwd, args });

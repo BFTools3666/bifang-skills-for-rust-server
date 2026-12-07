@@ -17,3 +17,5 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 单独创建时 Cargo 工作区和锁文件位于项目根。作为 Harness Monorepo 成员创建时，Cargo 依赖和构建从 Workspace 根统一管理。
+
+已选数据库、缓存、MQ、对象存储、gRPC 和结构化日志的配置见生成项目内的 `INFRASTRUCTURE.md`。
