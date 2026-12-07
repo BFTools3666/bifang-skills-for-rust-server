@@ -7,8 +7,15 @@ edition = "2024"
 rust-version = "1.100.0"
 
 [workspace.dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+async-graphql = { version = "=7.2.1", default-features = false }
+async-graphql-axum = "=7.2.1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+# Keep Scalar's assets inside the executable even in development builds.
+rust-embed = { version = "8.11.0", features = ["debug-embed"] }
+scalar_api_reference = "0.2.36"
 sea-orm = { version = "=2.0.4", default-features = false, features = ["macros", "runtime-tokio", "sqlx-sqlite"] }
 sea-orm-migration = { version = "=2.0.4", default-features = false, features = ["runtime-tokio", "sqlx-sqlite"] }
+serde_json = "1.0.154"
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt"] }
+tokio-stream = { version = "0.1.19", features = ["sync", "time"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }

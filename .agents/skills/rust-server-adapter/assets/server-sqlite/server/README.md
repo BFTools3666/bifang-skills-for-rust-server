@@ -4,6 +4,10 @@
 
 默认监听 `127.0.0.1:8080`。用 `BIFANG_LISTEN_ADDR` 指定地址，设为 `127.0.0.1:0` 时从启动日志读取实际端口。`GET /healthz` 和 `GET /api/v1/system/health-check` 返回状态和 Cargo 包版本。
 
+访问 `/docs` 打开 Scalar API 文档，`/openapi.json` 提供 OpenAPI 合同。更新 REST 接口时同步合同。
+
+创建时选择的协议由本成员 Cargo 的默认 features 启用。GraphQL 使用 `POST /graphql`，WebSocket 使用 `/ws`，SSE 使用 `/sse`。Scalar 只展示已启用的入口。
+
 `src/sqlite/migration.rs` 的迁移列表初始为空。按项目的数据模型实现 SeaORM 迁移，再按执行顺序加入 `Migrator::migrations()`。需要访问数据库的处理函数可通过 `axum::Extension<sea_orm::DatabaseConnection>` 获取共享连接。
 
 ```sh

@@ -8,9 +8,21 @@ publish = false
 [package.metadata.bifang-harness]
 adapter = "rust-server"
 
+[features]
+default = []
+graphql = ["dep:async-graphql", "dep:async-graphql-axum"]
+websocket = ["axum/ws", "tokio/sync"]
+sse = ["dep:tokio-stream", "tokio/sync", "tokio/time"]
+
 [dependencies]
+async-graphql = { workspace = true, optional = true }
+async-graphql-axum = { workspace = true, optional = true }
 axum.workspace = true
+rust-embed.workspace = true
+scalar_api_reference.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
+tokio-stream = { workspace = true, optional = true }
 
 [dev-dependencies]
 tower.workspace = true

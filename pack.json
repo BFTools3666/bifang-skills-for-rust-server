@@ -7,7 +7,7 @@
     {
       "id": "rust-server.adapter",
       "title": "Rust HTTP 服务项目适配器",
-      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "SQLite"],
+      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "SQLite", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-adapter/SKILL.md",
       "creationForm": "references/creation-form.json",
@@ -40,7 +40,7 @@
     {
       "id": "rust-server.test",
       "title": "Rust 服务行为与联调验证",
-      "keywords": ["Cargo test", "HTTP 接口测试", "健康检查", "前后端联调"],
+      "keywords": ["Cargo test", "HTTP 接口测试", "健康检查", "前后端联调", "WebSocket", "SSE", "协议验收"],
       "phase": "verify",
       "skill": ".agents/skills/rust-server-test/SKILL.md",
       "requires": ["rust-server.adapter"]

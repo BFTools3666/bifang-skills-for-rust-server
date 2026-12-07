@@ -18,6 +18,7 @@ test('Rust Server 创建仅在选择 SQLite 时写入 SeaORM 脚手架', t => {
     assert.equal(existsSync(path.join(root, sqliteEntry)), false);
     assert.doesNotMatch(read(root, 'Cargo.toml'), /sea-orm/u);
     assert.doesNotMatch(read(root, 'server/src/main.rs'), /sqlite/u);
+    assert.match(read(root, 'server/Cargo.toml'), /^default = \[\]$/mu);
   }
 
   const root = path.join(parent, 'sqlite');
@@ -40,4 +41,27 @@ test('Rust Server 在创建预览拒绝无效数据库和未知字段', () => {
     assert.throws(() => validateOptions({ identity, options: { serverDatabase } }), /serverDatabase/u);
   }
   assert.throws(() => validateOptions({ identity, options: { driver: 'sqlite' } }), /driver/u);
+});
+
+test('Rust Server 独立启用所选协议，且可与 SQLite 一起使用', t => {
+  const parent = mkdtempSync(path.join(tmpdir(), 'rust-server-protocols-test-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  for (const protocol of ['graphql', 'websocket', 'sse']) {
+    const root = path.join(parent, protocol);
+    const options = { serverProtocols: [protocol] };
+    assert.deepEqual(initialize({ root, identity, options }).serverProtocols, [protocol]);
+    assert.ok(read(root, 'server/Cargo.toml').includes('default = ["' + protocol + '"]'));
+    assert.equal(existsSync(path.join(root, 'server/src', protocol + '.rs')), true);
+  }
+  const root = path.join(parent, 'combined');
+  const options = { serverDatabase: 'sqlite', serverProtocols: ['sse', 'websocket', 'graphql'] };
+  initialize({ root, identity, options });
+  assert.match(read(root, 'server/Cargo.toml'), /^default = \["graphql", "websocket", "sse"\]$/mu);
+  assert.equal(existsSync(path.join(root, sqliteEntry)), true);
+});
+
+test('Rust Server 在创建预览拒绝未知、重复或类型错误的协议', () => {
+  for (const serverProtocols of [['grpc'], ['sse', 'sse'], 'graphql', null]) {
+    assert.throws(() => validateOptions({ identity, options: { serverProtocols } }), /serverProtocols/u);
+  }
 });

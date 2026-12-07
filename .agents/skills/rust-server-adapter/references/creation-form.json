@@ -19,6 +19,18 @@
         { "value": "none", "label": "不启用（默认）" },
         { "value": "sqlite", "label": "SQLite（SeaORM）" }
       ]
+    },
+    {
+      "id": "serverProtocols",
+      "label": "启用哪些服务端能力？（可多选，默认不启用）",
+      "type": "list",
+      "required": false,
+      "default": [],
+      "options": [
+        { "value": "graphql", "label": "GraphQL 查询" },
+        { "value": "websocket", "label": "WebSocket 双向通信" },
+        { "value": "sse", "label": "SSE 服务端事件推送" }
+      ]
     }
   ]
 }

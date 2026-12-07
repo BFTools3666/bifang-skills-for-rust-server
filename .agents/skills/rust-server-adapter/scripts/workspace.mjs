@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const manifestPaths = ['Cargo.toml', 'server/Cargo.toml'];
-const serverFiles = ['.gitignore', 'Cargo.toml', 'Cargo.lock', 'server/Cargo.toml', 'server/src/main.rs', 'server/README.md'];
+const protocols = ['graphql', 'websocket', 'sse'];
+const serverFiles = [
+  '.gitignore', 'Cargo.toml', 'Cargo.lock', 'server/Cargo.toml', 'server/README.md', 'server/src/main.rs',
+  ...protocols.map(protocol => 'server/src/' + protocol + '.rs'),
+];
 const sqliteFiles = [
   '.gitignore', 'Cargo.toml', 'Cargo.lock', 'server/Cargo.toml', 'server/README.md',
   'server/src/sqlite.rs', 'server/src/sqlite/migration.rs',
@@ -36,17 +40,21 @@ export function validateOptions({ identity, options = {} }) {
   if (!Array.isArray(targetPlatforms) || targetPlatforms.length !== 1 || targetPlatforms[0] !== 'server') {
     throw new Error('Rust Server 的目标平台应为 server');
   }
-  const unknown = Object.keys(options).filter(key => key !== 'serverDatabase');
+  const unknown = Object.keys(options).filter(key => key !== 'serverDatabase' && key !== 'serverProtocols');
   if (unknown.length) throw new Error('Rust Server 未知创建参数：' + unknown.join('、'));
-  const { serverDatabase = 'none' } = options;
+  const { serverDatabase = 'none', serverProtocols = [] } = options;
   if (serverDatabase !== 'none' && serverDatabase !== 'sqlite') {
     throw new Error('Rust Server 的 serverDatabase 只支持 none 或 sqlite');
   }
-  return serverDatabase;
+  if (!Array.isArray(serverProtocols) || new Set(serverProtocols).size !== serverProtocols.length
+    || serverProtocols.some(protocol => !protocols.includes(protocol))) {
+    throw new Error('Rust Server 的 serverProtocols 请选择 graphql、websocket 或 sse，且不能重复');
+  }
+  return { serverDatabase, serverProtocols: protocols.filter(protocol => serverProtocols.includes(protocol)) };
 }
 
 export function initialize({ root, identity, options }) {
-  const serverDatabase = validateOptions({ identity, options });
+  const { serverDatabase, serverProtocols } = validateOptions({ identity, options });
   const packageName = identity.projectId + '_server';
   const files = new Map(serverFiles.map(file => [file, 'server']));
   if (serverDatabase === 'sqlite') {
@@ -54,22 +62,22 @@ export function initialize({ root, identity, options }) {
   }
   for (const [file, template] of files) {
     let source = fs.readFileSync(new URL('../assets/' + template + '/' + file, import.meta.url), 'utf8');
+    if (file === 'server/Cargo.toml' && serverProtocols.length) {
+      const defaults = /^default = \[\]$/mu;
+      if (!defaults.test(source)) throw new Error('Rust Server 模板缺少默认协议 feature 配置');
+      source = source.replace(defaults, 'default = [' + serverProtocols.map(protocol => JSON.stringify(protocol)).join(', ') + ']');
+    }
     if (serverDatabase === 'sqlite' && file === 'server/src/main.rs') {
-      const serve = '    axum::serve(listener, app())';
-      const listening = '    eprintln!("listening on {}", listener.local_addr()?);';
-      const startup = listening + '\n' + serve;
+      const startup = '    let router = app();';
       if (!source.includes(startup)) throw new Error('Rust Server 模板缺少路由启动入口');
-      source = 'mod sqlite;\n\n' + source.replace(startup, [
-        '    let router = app().layer(axum::Extension(sqlite::connect().await?));',
-        listening,
-        '    axum::serve(listener, router)',
-      ].join('\n'));
+      source = 'mod sqlite;\n\n' + source.replace(startup,
+        '    let router = app().layer(axum::Extension(sqlite::connect().await?));');
     }
     const destination = path.join(root, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.writeFileSync(destination, source.replaceAll('bifang_example_server', packageName), { flag: 'wx' });
   }
-  return { member: '.', packageName, serverDatabase };
+  return { member: '.', packageName, serverDatabase, serverProtocols };
 }
 
 export function detect({ directory, technologies, files }) {
