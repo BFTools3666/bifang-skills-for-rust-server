@@ -7,7 +7,7 @@
 | [`rust-server.adapter`](.agents/skills/rust-server-adapter/SKILL.md) | 创建 Cargo 服务、识别已有适配项目、接线开发与版本入口 |
 | [`rust-server.test`](.agents/skills/rust-server-test/SKILL.md) | 验证 API、业务契约及前后端联调 |
 | [`rust-server.graphql`](.agents/skills/rust-server-graphql/SKILL.md) | 按需接入 GraphQL 查询，并维护与 REST 的边界 |
-| [`rust-server.persistence`](.agents/skills/rust-server-persistence/SKILL.md) | 接线仓储、事务和数据库迁移 |
+| [`rust-server.persistence`](.agents/skills/rust-server-persistence/SKILL.md) | 按需接入数据库，新接入 ORM 默认选用 SeaORM，覆盖仓储、事务和迁移 |
 | [`rust-server.file-operations`](.agents/skills/rust-server-file-operations/SKILL.md) | 处理上传、导入和导出 |
 | [`rust-server.external-command`](.agents/skills/rust-server-external-command/SKILL.md) | 管理服务端子进程、取消及回收 |
 | [`rust-server.email-verification`](.agents/skills/rust-server-email-verification/SKILL.md) | 接线邮箱验证码与投递验证 |

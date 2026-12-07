@@ -56,8 +56,8 @@
     },
     {
       "id": "rust-server.persistence",
-      "title": "Rust 数据库迁移与仓储",
-      "keywords": ["SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储"],
+      "title": "Rust SeaORM 持久化与数据库迁移",
+      "keywords": ["SeaORM", "ORM", "SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-persistence/SKILL.md",
       "requires": ["rust-server.adapter"]
