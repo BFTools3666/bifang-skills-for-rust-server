@@ -1,0 +1,16 @@
+[workspace]
+members = ["server"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100.0"
+
+[workspace.dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+sea-orm = { version = "=2.0.4", default-features = false, features = ["macros", "runtime-tokio", "sqlx-sqlite"] }
+sea-orm-migration = { version = "=2.0.4", default-features = false, features = ["runtime-tokio", "sqlx-sqlite"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }

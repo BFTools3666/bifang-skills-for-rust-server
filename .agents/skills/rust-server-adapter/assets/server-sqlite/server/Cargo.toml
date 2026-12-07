@@ -1,0 +1,20 @@
+[package]
+name = "bifang_example_server"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[package.metadata.bifang-harness]
+adapter = "rust-server"
+
+[dependencies]
+axum = { workspace = true, features = ["json"] }
+sea-orm.workspace = true
+sea-orm-migration.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tower.workspace = true

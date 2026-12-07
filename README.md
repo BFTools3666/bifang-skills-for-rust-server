@@ -26,6 +26,8 @@ node scripts/harness.mjs form create --packs-dir .. --workspace-members --phase 
 
 创建 Workspace 成员时，服务 crate 位于 `<项目 ID>_server/server/`。按表单确认项目后，使用 Workspace 的开发入口，或在服务 crate 目录执行 `cargo run`。同一目录下可用 `cargo test` 运行服务测试。独立模板随附锁文件，可使用 `--locked`。
 
+数据库默认不启用。在详细表单中选择「SQLite（SeaORM）」可生成依赖、迁移和笔记 API。自动化创建可在 `adapterOptions["rust-server"]` 中设置 `serverDatabase` 为 `sqlite`。启动服务后可新增笔记或按编号查询，数据保存到服务运行目录的 `data/notes.sqlite3`。 [SQLite 示例用法](.agents/skills/rust-server-adapter/assets/server-sqlite/server/README.md)
+
 ```sh
 curl -fsS http://127.0.0.1:8080/healthz
 curl -fsS http://127.0.0.1:8080/api/v1/system/health-check

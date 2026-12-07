@@ -7,7 +7,7 @@
     {
       "id": "rust-server.adapter",
       "title": "Rust HTTP 服务项目适配器",
-      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端"],
+      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "SQLite"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-adapter/SKILL.md",
       "creationForm": "references/creation-form.json",

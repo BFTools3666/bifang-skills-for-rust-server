@@ -8,5 +8,17 @@
       { "value": "server", "label": "Rust HTTP 服务", "when": { "capabilities": ["rust-server.adapter"] } }
     ]
   },
-  "fields": []
+  "fields": [
+    {
+      "id": "serverDatabase",
+      "label": "服务端数据库",
+      "type": "choice",
+      "required": false,
+      "default": "none",
+      "options": [
+        { "value": "none", "label": "不启用（默认）" },
+        { "value": "sqlite", "label": "SQLite（SeaORM）" }
+      ]
+    }
+  ]
 }
