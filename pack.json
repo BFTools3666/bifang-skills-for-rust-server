@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "id": "rust-server",
+  "title": "Rust Server",
+  "repository": { "url": "https://github.com/BFTools3666/bifang-skills-for-rust-server", "branch": "main" },
+  "capabilities": [
+    {
+      "id": "rust-server.adapter",
+      "title": "Rust HTTP 服务项目适配器",
+      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-adapter/SKILL.md",
+      "creationForm": "references/creation-form.json",
+      "requires": ["rust.best-practices"],
+      "includes": ["rust-server.package"],
+      "projectEntry": true,
+      "memberSuffix": "server",
+      "workspaceLayout": "flat",
+      "workspaceRole": "backend",
+      "hooks": {
+        "initialize": ".agents/skills/rust-server-adapter/scripts/workspace.mjs",
+        "check": ".agents/skills/rust-server-adapter/scripts/workspace.mjs",
+        "detect": ".agents/skills/rust-server-adapter/scripts/workspace.mjs",
+        "version": ".agents/skills/rust-server-adapter/scripts/workspace.mjs",
+        "renderVersion": ".agents/skills/rust-server-adapter/scripts/workspace.mjs"
+      },
+      "omitFromDownstream": ["assets", "references/downstream.md", "scripts"],
+      "downstreamSkill": "references/downstream.md"
+    },
+    {
+      "id": "rust-server.local-build",
+      "title": "构建 Rust Server 本机开发二进制",
+      "keywords": ["Cargo build", "本机二进制", "开发构建"],
+      "phase": "deliver",
+      "skill": ".agents/skills/rust-server-build-local/SKILL.md",
+      "requires": ["rust-server.adapter", "rust.dependency-review"],
+      "hooks": { "build": ".agents/skills/rust-server-build-local/scripts/build.mjs" },
+      "omitFromDownstream": ["scripts"]
+    },
+    {
+      "id": "rust-server.test",
+      "title": "Rust 服务行为与联调验证",
+      "keywords": ["Cargo test", "HTTP 接口测试", "健康检查", "前后端联调"],
+      "phase": "verify",
+      "skill": ".agents/skills/rust-server-test/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.graphql",
+      "title": "Rust GraphQL 查询与 REST 边界",
+      "keywords": ["GraphQL", "async-graphql", "Resolver", "列表查询"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-graphql/SKILL.md",
+      "requires": ["rust-server.adapter"],
+      "includes": ["rust-server.test"]
+    },
+    {
+      "id": "rust-server.persistence",
+      "title": "Rust 数据库迁移与仓储",
+      "keywords": ["SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-persistence/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.file-operations",
+      "title": "Rust 服务端文件操作",
+      "keywords": ["上传下载", "导入导出", "文件操作", "原子写入"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-file-operations/SKILL.md",
+      "requires": ["rust-server.adapter", "rust.file-operations"]
+    },
+    {
+      "id": "rust-server.external-command",
+      "title": "Rust 服务端外部进程",
+      "keywords": ["外部命令", "子进程", "Tokio process", "进程回收"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-external-command/SKILL.md",
+      "requires": ["rust-server.adapter", "rust.external-process"]
+    },
+    {
+      "id": "rust-server.email-verification",
+      "title": "Rust 邮箱验证码与真实投递",
+      "keywords": ["邮箱验证码", "SMTP", "邮件投递", "注册邮件"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-email-verification/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
+      "id": "rust-server.package",
+      "title": "配置并打包 Rust Server",
+      "keywords": ["Rust 服务打包", "发布制品", "生产配置", "健康验收"],
+      "phase": "deliver",
+      "skill": ".agents/skills/rust-server-package/SKILL.md",
+      "packageForm": "references/package-form.json",
+      "requires": ["rust-server.adapter", "rust.dependency-review"],
+      "hooks": { "ship": ".agents/skills/rust-server-package/scripts/release.mjs" },
+      "omitFromDownstream": ["scripts"]
+    }
+  ]
+}

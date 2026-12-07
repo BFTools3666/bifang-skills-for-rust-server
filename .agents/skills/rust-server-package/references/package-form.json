@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "title": "Rust Server 发布包",
+  "targetPrompt": "选择当前开发机对应的部署目标",
+  "targets": [
+    { "value": "macos/arm64", "label": "macOS ARM64", "workflow": "ship", "guidance": "在 macOS ARM64 宿主构建并启动归档副本。" },
+    { "value": "macos/x64", "label": "macOS x64", "workflow": "ship", "guidance": "在 macOS x64 宿主构建并启动归档副本。" },
+    { "value": "linux/arm64", "label": "Linux ARM64", "workflow": "ship", "guidance": "在 Linux ARM64 宿主构建并启动归档副本。" },
+    { "value": "linux/x64", "label": "Linux x64", "workflow": "ship", "guidance": "在 Linux x64 宿主构建并启动归档副本。" },
+    { "value": "windows/arm64", "label": "Windows ARM64", "workflow": "ship", "guidance": "在 Windows ARM64 宿主构建并启动归档副本。" },
+    { "value": "windows/x64", "label": "Windows x64", "workflow": "ship", "guidance": "在 Windows x64 宿主构建并启动归档副本。" }
+  ],
+  "confirmations": [
+    "确认源码版本、部署目标、Rust 工具链和宿主架构。",
+    "通过 Harness 的制品清单核对 ZIP 摘要、启动变量和两条健康探针的实测结果。"
+  ]
+}

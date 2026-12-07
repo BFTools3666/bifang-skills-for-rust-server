@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "title": "Rust Server 服务配置",
+  "requirePlatformsFor": ["rust-server.adapter"],
+  "targetPlatforms": {
+    "label": "目标平台",
+    "options": [
+      { "value": "server", "label": "Rust HTTP 服务", "when": { "capabilities": ["rust-server.adapter"] } }
+    ]
+  },
+  "fields": []
+}

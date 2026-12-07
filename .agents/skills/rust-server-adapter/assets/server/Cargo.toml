@@ -1,0 +1,12 @@
+[workspace]
+members = ["server"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100.0"
+
+[workspace.dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
