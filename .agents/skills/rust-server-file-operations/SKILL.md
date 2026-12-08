@@ -11,4 +11,6 @@ description: 为 Rust HTTP 服务接入实际文件导入、导出和读写操�
 
 在隔离目录通过真实 HTTP 验证允许范围、越界拒绝、同名并发和适用的取消或写入失败。写入失败同时检查旧数据和临时文件状态。
 
+直接写本地文件时，用现有异步文件系统入口的 `create_dir_all` 准备已授权的暂存或落盘父目录。使用本地 OpenDAL 时，复用它在首次写入时创建对象父目录的行为，并按项目约定核对目录权限。 [上传文件的存储目录](https://github.com/BFTools3666/bifang-harness/blob/main/WORKFLOWS.md#上传文件的存储目录)
+
 批量导入和长时间导出按业务定义部分失败、可续跑进度、数据快照、传输上限和成品权限。 [批量导入与流式导出](references/batch-file-workflows.md)

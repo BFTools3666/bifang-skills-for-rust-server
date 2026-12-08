@@ -10,7 +10,7 @@ description: 为 Rust HTTP 服务用 SeaORM 接入 SQLite、PostgreSQL 或 MySQL
 - 启动时用 SeaORM `ConnectOptions` 配置和复用连接池。优先使用实体的过滤、更新及查询构造器，仓储保留租户范围和领域类型映射。跨仓储事务由应用层用 `TransactionTrait` 开启，查询和写入接收同一事务。现有 SQLx 模块沿用已配置的池、`Transaction` 和绑定参数。SeaORM 项目中的 SQLite 专用 SQLx 参考模块可复用 `get_sqlite_connection_pool()`，同一业务事务内统一使用其已有的连接或事务执行器。保留数据库约束和接口约定的标识、时间与金额表示。 [共用 Rust 兼容边界](https://github.com/BFTools3666/bifang-skills-for-rust/blob/main/.agents/skills/bifang-rust-dependency-review/references/compatibility-feedback.md#seaorm-2-的参数化语句与执行器) · [SeaORM 事务](https://www.sea-ql.org/SeaORM/docs/advanced-query/transaction/)
 - 下单、扣库存、审批或回调可能重试或并发时，用数据库约束、条件更新或短事务保护业务不变量。需要重放时，明确幂等范围、请求冲突、结果保留和未知结果的恢复路径。外部副作用另约定去重、查询、对账或补偿。 [业务写入与幂等恢复](references/write-consistency.md)
 - 可变列表明确稳定排序、过滤作用域、页长和可见性合同。已上线的数据库变更核对目标方言、锁等待、新旧版本兼容及回填恢复。 [可变列表与在线迁移](references/query-and-migration.md)
-- SeaORM 模板使用与 ORM 版本兼容的 `sea-orm-migration` 和 `MigratorTrait`。目标数据库已有迁移时，由现有入口和迁移台账管理新增脚本。发布前在授权的隔离环境用同一迁移产物验证历史状态、数据断言和回退或恢复路径。生产执行按目标项目的实际门禁和授权处理。 [SeaORM 迁移](https://www.sea-ql.org/SeaORM/docs/migration/setting-up-migration/) · [Harness 数据库迁移流程](https://github.com/BFTools3666/bifang-harness/blob/main/WORKFLOWS.md#数据库迁移)
+- SeaORM 模板使用与 ORM 版本兼容的 `sea-orm-migration` 和 `MigratorTrait`。生产迁移核对已部署入口和实际迁移模式，保留历史记录，并按已选方言演练切换与恢复。 [数据库迁移实现与验证](references/query-and-migration.md#已上线数据库变更) · [SeaORM 迁移](https://www.sea-ql.org/SeaORM/docs/migration/setting-up-migration/)
 - 服务承诺在数据事故后可恢复时，约定 RPO、RTO、可用恢复点和恢复范围，在隔离环境核对数据库、对象版本与未完成的业务投递。 [数据事故恢复与时间点恢复](references/data-recovery.md)
 - 金额、跨时区账期、历史成交或账户与租户退出涉及数据生命周期时，明确精度、历史口径、撤权、恢复冲突与留存策略。 [金额、账期与数据生命周期](references/business-data.md)
 - 用数据库断言成功、重复键冲突、事务中途失败回滚、适用的并发写与跨租户访问，以及重启后的持久化。需验证重启时使用可重新打开的临时数据库。HTTP 真验同时确认稳定错误映射。
