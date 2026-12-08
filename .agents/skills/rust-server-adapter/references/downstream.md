@@ -15,6 +15,8 @@ description: 在已有毕方 Rust Server 成员中启动或维护 Axum/Tokio 服
 
 按任务读取 [关系型数据库](../../rust-server-persistence/SKILL.md)、[MongoDB](../../rust-server-mongodb/SKILL.md)、[缓存](../../rust-server-cache/SKILL.md)、[消息队列](../../rust-server-message-queue/SKILL.md)、[对象存储](../../rust-server-object-storage/SKILL.md)、[gRPC](../../rust-server-grpc/SKILL.md)、[结构化日志](../../rust-server-logging/SKILL.md)、[HTTP 中间件](../../rust-server-http-middleware/SKILL.md) 对应的专项 Skill。
 
+接入或维护整包上传与 OTA 服务时，使用 [Rust 应用更新服务](../../rust-server-app-update/SKILL.md) 核对现有路由、客户端合同和随包验证材料。
+
 默认的 SQLite 服务连接运行目录的 `data/app.sqlite3`，在处理 HTTP 请求前应用 `src/sqlite/migration.rs` 中注册的迁移。项目按自身数据模型扩展迁移列表，处理函数通过 `axum::Extension<sea_orm::DatabaseConnection>` 取得数据库连接。默认的进程内缓存和本地对象存储随服务初始化，本地对象目录默认为 `data/storage`。控制台和按日轮转的文件日志默认同时启用。
 
 Rust HTTP API 文档界面统一使用 Scalar。新项目可通过 `/docs` 查看和试用接口，通过 `/openapi.json` 获取合同。页面、脚本和合同由同一个服务提供。更新 REST 路由、请求或响应结构时同步 OpenAPI，并核对 Scalar 页面能读取合同。既有项目沿用现有的 OpenAPI 生成方式、合同入口与文档访问控制。 [Scalar 的 Axum 集成](https://scalar.com/products/api-references/integrations/rust/axum)

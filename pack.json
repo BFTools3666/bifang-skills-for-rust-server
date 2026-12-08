@@ -14,6 +14,7 @@
       "requires": ["rust.best-practices"],
       "includes": [
         "rust-server.package",
+        "rust-server.app-update",
         "rust-server.graphql",
         "rust-server.persistence",
         "rust-server.mongodb",
@@ -154,13 +155,21 @@
       "requires": ["rust-server.adapter"]
     },
     {
+      "id": "rust-server.app-update",
+      "title": "Rust 应用更新服务与制品验证",
+      "keywords": ["应用更新", "整包升级", "OTA", "更新签名", "安装包上传", "升级清单", "更新网关"],
+      "phase": "implement",
+      "skill": ".agents/skills/rust-server-app-update/SKILL.md",
+      "requires": ["rust-server.adapter"]
+    },
+    {
       "id": "rust-server.package",
       "title": "配置并打包 Rust Server",
       "keywords": ["Rust 服务打包", "发布制品", "生产配置", "健康验收"],
       "phase": "deliver",
       "skill": ".agents/skills/rust-server-package/SKILL.md",
       "packageForm": "references/package-form.json",
-      "requires": ["rust-server.adapter", "rust.dependency-review"],
+      "requires": ["rust-server.adapter", "rust.dependency-review", "release.workflow"],
       "hooks": { "ship": ".agents/skills/rust-server-package/scripts/release.mjs" },
       "omitFromDownstream": ["scripts"]
     }

@@ -12,3 +12,5 @@ description: 从已确认的源码标签或提交生成 Rust Server 本机架构
 部署时核对清单中的系统、架构和 ZIP 摘要。解包后由部署系统注入环境变量，从配置样例确认 `BIFANG_LISTEN_ADDR`。这个样例可复制作为部署配置的起点，运行时由进程环境提供实际值。服务默认只监听回环。在目标环境确认代理与依赖配置后，重新检查 `/healthz` 与 `/api/v1/system/health-check`，并报告实际结果。生产地址、凭据或机器配置留在部署系统中。
 
 交付 Harness 收集的归档与清单。项目启用 `rust-server.local-build` 时可用它构建现场调试所需的开发二进制。
+
+在服务二进制的 `Cargo.toml` 所在目录（通常是 `server/`）声明[随包公开验证材料](https://github.com/BFTools3666/bifang-skills-for-release/blob/main/.agents/skills/bifang-release-workflow/references/public-verification.md)时，构建保留其归档相对路径，验收从 ZIP 副本核对字节、摘要和对应指纹。`--apply` 后确认 `manifest` 的 `verification.artifacts.publicVerification` 列出每个声明文件，缺失时停止交付。部署时保留目录并核对实际服务读取的公开身份。
