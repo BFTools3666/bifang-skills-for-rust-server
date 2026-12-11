@@ -1,6 +1,8 @@
 //! Axum and SQLite reference routes for accounts, authentication, and team access.
 
 mod account;
+pub mod entity;
+mod migration;
 #[cfg(feature = "smtp")]
 mod smtp;
 mod team;
@@ -13,42 +15,53 @@ use axum::extract::{FromRequest, Request};
 use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
+use sea_orm::sea_query::Expr;
+use sea_orm::{
+    DatabaseConnection, DatabaseTransaction, DbErr, SqlErr, SqliteTransactionMode,
+    TransactionOptions, TransactionTrait,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use sqlx::SqlitePool;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use account::{AuthenticatedAccount, JwtSettings, authenticate_request};
+pub use migration::{migrate, migrations};
 #[cfg(feature = "smtp")]
 pub use smtp::{SmtpDelivery, SmtpSecurity};
 pub use verification::{Delivery, DeliveryError, DeliveryFuture};
 
 #[derive(Clone)]
 pub(crate) struct AppState {
-    pub(crate) db: SqlitePool,
+    pub(crate) db: DatabaseConnection,
     pub(crate) jwt: JwtSettings,
     pub(crate) verification_key: [u8; 32],
     pub(crate) delivery: Arc<dyn Delivery>,
 }
 
-/// Applies the reference schema to an isolated or deliberately selected SQLite database.
-///
-/// # Errors
-/// Returns the migration error if the schema could not be applied or verified.
-pub async fn migrate(db: &SqlitePool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!().run(db).await
+/// Starts a SQLite write transaction that holds the writer lock from `BEGIN`.
+pub(crate) async fn begin_immediate(db: &DatabaseConnection) -> Result<DatabaseTransaction, DbErr> {
+    db.begin_with_options(TransactionOptions {
+        sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
+        ..TransactionOptions::default()
+    })
+    .await
+}
+
+/// The database clock in Unix seconds, so time checks match the stored defaults.
+pub(crate) fn unix_now() -> Expr {
+    Expr::cust("unixepoch()")
 }
 
 /// Builds the reference routes after the host applies the domain migrations.
 ///
-/// Enable SQLite foreign keys for every pool connection. Use distinct cryptographically
+/// Keep SQLite foreign keys enabled for every pool connection, as SeaORM does by default. Use distinct cryptographically
 /// random values for the JWT signing secret and the verification code key.
 ///
 /// # Errors
 /// Returns [`ApiError::BadRequest`] if the verification key is all zeroes.
 pub fn router(
-    db: SqlitePool,
+    db: DatabaseConnection,
     jwt: JwtSettings,
     verification_key: [u8; 32],
     delivery: Arc<dyn Delivery>,
@@ -135,9 +148,9 @@ pub(crate) fn page(
     let mut response = Json(json!({
         "items": items,
         "page": page,
-        "page_size": page_size,
-        "total_size": total,
-        "total_pages": total_pages,
+        "pageSize": page_size,
+        "totalSize": total,
+        "totalPages": total_pages,
     }))
     .into_response();
     if let Ok(value) = HeaderValue::from_str(&links.join(", ")) {
@@ -170,14 +183,14 @@ pub enum ApiError {
 impl ApiError {
     fn details(self) -> (StatusCode, &'static str) {
         match self {
-            Self::BadRequest => (StatusCode::BAD_REQUEST, "bad_request"),
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
-            Self::Conflict => (StatusCode::CONFLICT, "conflict"),
-            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
-            Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"),
-            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
+            Self::BadRequest => (StatusCode::BAD_REQUEST, "request.invalid"),
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "auth.required"),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "auth.forbidden"),
+            Self::NotFound => (StatusCode::NOT_FOUND, "resource.notFound"),
+            Self::Conflict => (StatusCode::CONFLICT, "resource.conflict"),
+            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "request.rateLimited"),
+            Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "server.unavailable"),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "server.internal"),
         }
     }
 }
@@ -190,12 +203,9 @@ impl fmt::Display for ApiError {
 
 impl std::error::Error for ApiError {}
 
-impl From<sqlx::Error> for ApiError {
-    fn from(error: sqlx::Error) -> Self {
-        if error
-            .as_database_error()
-            .is_some_and(|error| error.is_unique_violation())
-        {
+impl From<DbErr> for ApiError {
+    fn from(error: DbErr) -> Self {
+        if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
             return Self::Conflict;
         }
         Self::Internal

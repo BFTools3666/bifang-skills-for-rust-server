@@ -3,9 +3,9 @@
 //! - Success returns the bare resource (`200`), `201` with an optional `Location`
 //!   for creation, and `204` without a body when nothing is returned.
 //! - Errors are RFC 9457 `application/problem+json`; the HTTP baseline fills the
-//!   localized `detail`, `instance` and `request_id`.
-//! - Lists use `page`/`page_size` (page mode) or `page_size`/`page_token`
-//!   (cursor mode), AIP-132 `order_by`, and RFC 8288 `Link` headers.
+//!   localized `detail`, `instance` and `requestId`.
+//! - Lists use `page`/`pageSize` (page mode) or `pageSize`/`pageToken`
+//!   (cursor mode), AIP-132 `orderBy`, and RFC 8288 `Link` headers.
 
 use axum::{
     Json,
@@ -74,7 +74,7 @@ pub struct Order {
     pub desc: bool,
 }
 
-/// Page-mode request: `?page=1&page_size=20&order_by=created_at desc`.
+/// Page-mode request: `?page=1&pageSize=20&orderBy=created_at desc`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageQuery {
     pub page: u32,
@@ -93,8 +93,8 @@ impl PageQuery {
         for (key, value) in query_pairs(uri) {
             match key.as_str() {
                 "page" => query.page = value.parse().unwrap_or(1),
-                "page_size" => query.page_size = value.parse().unwrap_or(0),
-                "order_by" => query.order_by = value.trim().to_owned(),
+                "pageSize" => query.page_size = value.parse().unwrap_or(0),
+                "orderBy" => query.order_by = value.trim().to_owned(),
                 _ => {}
             }
         }
@@ -109,7 +109,7 @@ impl PageQuery {
     }
 }
 
-/// Cursor-mode request: `?page_size=20&page_token=<opaque>`.
+/// Cursor-mode request: `?pageSize=20&pageToken=<opaque>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorQuery {
     pub page_size: u32,
@@ -127,11 +127,11 @@ impl CursorQuery {
         };
         for (key, value) in query_pairs(uri) {
             match key.as_str() {
-                "page_size" => query.page_size = value.parse().unwrap_or(0),
-                "page_token" if !value.trim().is_empty() => {
+                "pageSize" => query.page_size = value.parse().unwrap_or(0),
+                "pageToken" if !value.trim().is_empty() => {
                     query.page_token = Some(value.trim().to_owned());
                 }
-                "order_by" => query.order_by = value.trim().to_owned(),
+                "orderBy" => query.order_by = value.trim().to_owned(),
                 _ => {}
             }
         }
@@ -148,9 +148,9 @@ fn bound_page_size(size: u32) -> u32 {
     }
 }
 
-/// Parses an AIP-132 `order_by` such as `created_at desc,name`, accepting only listed columns.
+/// Parses an AIP-132 `orderBy` such as `created_at desc,name`, accepting only listed columns.
 pub fn parse_order_by(expression: &str, allowed: &[&str]) -> Result<Vec<Order>, Response> {
-    let invalid = || problem(StatusCode::BAD_REQUEST, "bad_request");
+    let invalid = || problem(StatusCode::BAD_REQUEST, "request.invalid");
     if expression.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -207,27 +207,27 @@ pub fn page_response(uri: &Uri, query: &PageQuery, total: u64, items: Vec<Value>
         Json(json!({
             "items": items,
             "page": query.page,
-            "page_size": query.page_size,
-            "total_size": total,
-            "total_pages": total_pages,
+            "pageSize": query.page_size,
+            "totalSize": total,
+            "totalPages": total_pages,
         }))
         .into_response(),
         &links,
     )
 }
 
-/// `200` cursor-mode list; `next_page_token` and the `next` link appear only when more remain.
+/// `200` cursor-mode list; `nextPageToken` and the `next` link appear only when more remain.
 pub fn cursor_response(
     uri: &Uri,
     query: &CursorQuery,
     items: Vec<Value>,
     next_page_token: Option<String>,
 ) -> Response {
-    let mut body = json!({ "items": items, "page_size": query.page_size });
+    let mut body = json!({ "items": items, "pageSize": query.page_size });
     let mut links = Vec::new();
     if let Some(token) = next_page_token {
-        links.push(link(uri, "next", &[("page_token", token.clone())]));
-        body["next_page_token"] = Value::String(token);
+        links.push(link(uri, "next", &[("pageToken", token.clone())]));
+        body["nextPageToken"] = Value::String(token);
     }
     with_link(Json(body).into_response(), &links)
 }
@@ -382,17 +382,17 @@ mod tests {
 
     #[test]
     fn queries_are_bounded_and_decoded() {
-        let uri: Uri = "/items?page=0&page_size=500&order_by=created_at%20desc%2Cname"
+        let uri: Uri = "/items?page=0&pageSize=500&orderBy=created_at%20desc%2Cname"
             .parse()
             .expect("valid URI");
         let page = PageQuery::from_uri(&uri);
         assert_eq!((page.page, page.page_size), (1, MAX_PAGE_SIZE));
         assert_eq!(page.order_by, "created_at desc,name");
         assert_eq!(
-            PageQuery::from_uri(&"/?page=3&page_size=20".parse().expect("URI")).offset(),
+            PageQuery::from_uri(&"/?page=3&pageSize=20".parse().expect("URI")).offset(),
             40
         );
-        let cursor = CursorQuery::from_uri(&"/?page_token=+&page_size=x".parse().expect("URI"));
+        let cursor = CursorQuery::from_uri(&"/?pageToken=+&pageSize=x".parse().expect("URI"));
         assert_eq!(
             (cursor.page_size, cursor.page_token),
             (DEFAULT_PAGE_SIZE, None)
@@ -439,7 +439,7 @@ mod tests {
 
     #[tokio::test]
     async fn page_lists_carry_totals_and_links() {
-        let uri: Uri = "/api/v1/items?page=2&page_size=2&q=x".parse().expect("URI");
+        let uri: Uri = "/api/v1/items?page=2&pageSize=2&q=x".parse().expect("URI");
         let (parts, body) = split(page_response(
             &uri,
             &PageQuery::from_uri(&uri),
@@ -447,14 +447,14 @@ mod tests {
             vec![json!("c"), json!("d")],
         ))
         .await;
-        assert_eq!(body["total_size"], 5);
-        assert_eq!(body["total_pages"], 3);
+        assert_eq!(body["totalSize"], 5);
+        assert_eq!(body["totalPages"], 3);
         let link = parts.headers[header::LINK].to_str().expect("ASCII");
         for expected in [
-            r#"</api/v1/items?page=1&page_size=2&q=x>; rel="first""#,
-            r#"</api/v1/items?page=1&page_size=2&q=x>; rel="prev""#,
-            r#"</api/v1/items?page=3&page_size=2&q=x>; rel="next""#,
-            r#"</api/v1/items?page=3&page_size=2&q=x>; rel="last""#,
+            r#"</api/v1/items?page=1&pageSize=2&q=x>; rel="first""#,
+            r#"</api/v1/items?page=1&pageSize=2&q=x>; rel="prev""#,
+            r#"</api/v1/items?page=3&pageSize=2&q=x>; rel="next""#,
+            r#"</api/v1/items?page=3&pageSize=2&q=x>; rel="last""#,
         ] {
             assert!(link.contains(expected), "{link}");
         }
@@ -471,7 +471,7 @@ mod tests {
 
     #[tokio::test]
     async fn cursor_lists_link_the_next_page_only_when_more_remain() {
-        let uri: Uri = "/api/v1/items?page_size=2".parse().expect("URI");
+        let uri: Uri = "/api/v1/items?pageSize=2".parse().expect("URI");
         let query = CursorQuery::from_uri(&uri);
         let (parts, body) = split(cursor_response(
             &uri,
@@ -480,15 +480,15 @@ mod tests {
             Some("abc".into()),
         ))
         .await;
-        assert_eq!(body["next_page_token"], "abc");
+        assert_eq!(body["nextPageToken"], "abc");
         assert!(
             parts.headers[header::LINK]
                 .to_str()
                 .expect("ASCII")
-                .contains("page_token=abc")
+                .contains("pageToken=abc")
         );
         let (parts, body) = split(cursor_response(&uri, &query, vec![json!(1)], None)).await;
-        assert!(body.get("next_page_token").is_none() && parts.headers.get(header::LINK).is_none());
+        assert!(body.get("nextPageToken").is_none() && parts.headers.get(header::LINK).is_none());
     }
 
     #[tokio::test]
@@ -504,11 +504,11 @@ mod tests {
                 .expect("empty")
                 .is_empty()
         );
-        let (parts, body) = split(problem(StatusCode::NOT_FOUND, "not_found")).await;
+        let (parts, body) = split(problem(StatusCode::NOT_FOUND, "resource.notFound")).await;
         assert_eq!(parts.headers[header::CONTENT_TYPE], PROBLEM_JSON);
         assert_eq!(
             body,
-            json!({ "type": "about:blank", "title": "Not Found", "status": 404, "detail": "not_found", "code": "not_found" })
+            json!({ "type": "about:blank", "title": "Not Found", "status": 404, "detail": "resource.notFound", "code": "resource.notFound" })
         );
     }
 

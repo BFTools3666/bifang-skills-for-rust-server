@@ -11,6 +11,7 @@ use super::{
     BrokerResult, IO_TIMEOUT, Message, invalid, io_request, message, optional, required, stopped,
     tls_enabled,
 };
+use crate::settings::Settings;
 
 pub(super) struct Client {
     config: ClientConfig,
@@ -20,11 +21,15 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub(super) async fn connect(address: String, topic: String) -> BrokerResult<Self> {
-        let group = required("BIFANG_MQ_GROUP")?;
-        let username = optional("BIFANG_MQ_USERNAME")?;
-        let password = optional("BIFANG_MQ_PASSWORD")?;
-        let tls = tls_enabled()?;
+    pub(super) async fn connect(
+        address: String,
+        topic: String,
+        settings: &Settings,
+    ) -> BrokerResult<Self> {
+        let group = required("BIFANG_MQ_GROUP", settings.mq_group.as_deref())?;
+        let username = optional("BIFANG_MQ_USERNAME", settings.mq_username.as_deref())?;
+        let password = optional("BIFANG_MQ_PASSWORD", settings.mq_password.as_deref())?;
+        let tls = tls_enabled(settings)?;
         let mut config = ClientConfig::new();
         config
             .set("bootstrap.servers", address)

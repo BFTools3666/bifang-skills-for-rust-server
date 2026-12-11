@@ -1,19 +1,26 @@
 use axum::{
-    Extension, Router,
+    Extension,
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
     response::Response,
-    routing::get,
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::ProtocolShutdown;
 
 pub(super) const PATH: &str = "/ws";
 const MAX_MESSAGE_SIZE: usize = 8 * 1024;
 
-pub(super) fn router() -> Router {
-    Router::new().route(PATH, get(upgrade))
+pub(super) fn router() -> OpenApiRouter {
+    OpenApiRouter::new().routes(routes!(upgrade))
 }
 
+#[utoipa::path(
+    get,
+    path = PATH,
+    summary = "Open a WebSocket connection",
+    description = "After connecting, send a text ping to receive a text pong.",
+    responses((status = 101, description = "Switching protocols"))
+)]
 async fn upgrade(
     websocket: WebSocketUpgrade,
     Extension(mut shutdown): Extension<ProtocolShutdown>,

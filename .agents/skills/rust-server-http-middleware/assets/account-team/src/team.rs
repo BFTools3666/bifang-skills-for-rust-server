@@ -7,12 +7,21 @@ use axum::http::Uri;
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use sea_orm::sea_query::{Expr, ExprTrait, OnConflict, Order, Query as Sql, SelectStatement};
+use sea_orm::{
+    ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection, DatabaseTransaction,
+    EntityTrait, JoinType, PaginatorTrait, QueryFilter, QueryOrder, QueryResult, QuerySelect,
+    TransactionTrait, TryGetable,
+};
 use serde::{Deserialize, Serialize};
-use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use crate::account::Session;
-use crate::{ApiError, AppState, ok};
+use crate::entity::{
+    accounts, active_team_members, organizations, team_invitations, team_member_roles,
+    team_members, team_role_permissions, team_roles, team_selections,
+};
+use crate::{ApiError, AppState, begin_immediate, ok};
 
 const MANAGEMENT: &[&str] = &[
     "team.settings.read",
@@ -29,10 +38,11 @@ const MANAGEMENT: &[&str] = &[
 ];
 const LEAVE: &str = "team.leave";
 const INVITE_SECONDS: i64 = 7 * 86_400;
-const MEMBERSHIPS_LIMIT: i64 = 100;
-const ROLES_LIMIT: i64 = 100;
+const MEMBERSHIPS_LIMIT: u64 = 100;
+const ROLES_LIMIT: u64 = 100;
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct OrgProfile {
     id: String,
     name: String,
@@ -40,27 +50,9 @@ pub(crate) struct OrgProfile {
     is_default: bool,
 }
 
-type OrgRow = (String, String, String);
 type InvitationRow = (String, String, String, String, i64, i64);
-
-#[derive(Clone, Debug, sqlx::FromRow)]
-struct MemberRow {
-    id: String,
-    account_id: String,
-    organization_id: String,
-    display_name: String,
-    owner: bool,
-    version: i64,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct RoleRow {
-    id: String,
-    code: String,
-    name: String,
-    protected: bool,
-    version: i64,
-}
+type MemberRow = active_team_members::Model;
+type RoleRow = team_roles::Model;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,12 +126,11 @@ struct Command {
 struct Page {
     organization_id: Option<String>,
     page: Option<i64>,
-    #[serde(rename = "page_size")]
     page_size: Option<i64>,
 }
 
 impl Page {
-    /// Returns `(page, page_size, offset)`; `page_size` defaults to 20 and is capped at 100.
+    /// Returns `(page, page_size, offset)`; `pageSize` defaults to 20 and is capped at 100.
     fn bounds(&self) -> Result<(i64, i64, i64), ApiError> {
         let page = self.page.unwrap_or(1);
         let size = self.page_size.unwrap_or(20);
@@ -177,46 +168,66 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 pub(crate) async fn create_personal_team(
-    tx: &mut Transaction<'_, Sqlite>,
+    tx: &DatabaseTransaction,
     account_id: &str,
     display_name: &str,
 ) -> Result<(), ApiError> {
     let org = id();
     let name: String = display_name.chars().take(60).collect();
-    sqlx::query("INSERT INTO organizations (id, name, owner_id) VALUES (?, ?, ?)")
-        .bind(&org)
-        .bind(name)
-        .bind(account_id)
-        .execute(&mut **tx)
-        .await?;
+    organizations::Entity::insert(organizations::ActiveModel {
+        id: Set(org.clone()),
+        name: Set(name),
+        owner_id: Set(account_id.to_owned()),
+    })
+    .exec_without_returning(tx)
+    .await?;
     let owner_role = insert_role(tx, &org, "owner", "Owner", true, MANAGEMENT).await?;
     insert_role(tx, &org, "member", "Member", true, &[LEAVE]).await?;
     let member = id();
-    sqlx::query("INSERT INTO team_members (id, organization_id, account_id) VALUES (?, ?, ?)")
-        .bind(&member)
-        .bind(&org)
-        .bind(account_id)
-        .execute(&mut **tx)
-        .await?;
+    team_members::Entity::insert(team_members::ActiveModel {
+        id: Set(member.clone()),
+        organization_id: Set(org.clone()),
+        account_id: Set(account_id.to_owned()),
+        ..Default::default()
+    })
+    .exec_without_returning(tx)
+    .await?;
     attach_role(tx, &org, &member, &owner_role).await?;
     select_team(tx, &org, account_id).await
 }
 
 pub(crate) async fn personal_team(
-    db: &SqlitePool,
+    db: &DatabaseConnection,
     account_id: &str,
 ) -> Result<Option<OrgProfile>, ApiError> {
-    let owner: Option<OrgRow> =
-        sqlx::query_as("SELECT id, name, owner_id FROM organizations WHERE owner_id = ?")
-            .bind(account_id)
-            .fetch_optional(db)
-            .await?;
-    Ok(owner.map(|(id, name, owner_id)| OrgProfile {
-        id,
-        name,
-        owner_id,
+    let owner = organizations::Entity::find()
+        .filter(organizations::Column::OwnerId.eq(account_id))
+        .one(db)
+        .await?;
+    Ok(owner.map(|org| OrgProfile {
+        id: org.id,
+        name: org.name,
+        owner_id: org.owner_id,
         is_default: true,
     }))
+}
+
+/// Reads the columns of a joined query in their selected order.
+async fn rows<T>(
+    db: &impl ConnectionTrait,
+    query: &SelectStatement,
+    read: impl Fn(&QueryResult) -> Result<T, sea_orm::DbErr>,
+) -> Result<Vec<T>, ApiError> {
+    let rows = db.query_all(query).await?;
+    Ok(rows.iter().map(read).collect::<Result<_, _>>()?)
+}
+
+fn column<T: TryGetable>(row: &QueryResult, index: usize) -> Result<T, sea_orm::DbErr> {
+    row.try_get_by_index(index)
+}
+
+fn page_total(total: u64) -> Result<i64, ApiError> {
+    i64::try_from(total).map_err(|_| ApiError::Internal)
 }
 
 fn id() -> String {
@@ -280,52 +291,53 @@ fn delegated_codes<'a>(grants: &[String], codes: &'a [String]) -> Result<Vec<&'a
 }
 
 async fn membership(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     org: &str,
     account: &str,
 ) -> Result<MemberRow, ApiError> {
     required_id(org)?;
-    sqlx::query_as(
-        "SELECT id, account_id, organization_id, display_name, owner, version
-         FROM active_team_members WHERE organization_id = ? AND account_id = ?",
-    )
-    .bind(org)
-    .bind(account)
-    .fetch_optional(db)
-    .await?
-    .ok_or(ApiError::Forbidden)
+    active_team_members::Entity::find()
+        .filter(active_team_members::Column::OrganizationId.eq(org))
+        .filter(active_team_members::Column::AccountId.eq(account))
+        .one(db)
+        .await?
+        .ok_or(ApiError::Forbidden)
 }
 
 async fn member_target(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     org: &str,
     member: &str,
 ) -> Result<MemberRow, ApiError> {
     required_id(member)?;
-    sqlx::query_as(
-        "SELECT id, account_id, organization_id, display_name, owner, version
-         FROM active_team_members WHERE organization_id = ? AND id = ?",
-    )
-    .bind(org)
-    .bind(member)
-    .fetch_optional(db)
-    .await?
-    .ok_or(ApiError::Forbidden)
+    active_team_members::Entity::find()
+        .filter(active_team_members::Column::OrganizationId.eq(org))
+        .filter(active_team_members::Column::Id.eq(member))
+        .one(db)
+        .await?
+        .ok_or(ApiError::Forbidden)
 }
 
-async fn grants(db: &mut SqliteConnection, member: &str) -> Result<Vec<String>, ApiError> {
-    Ok(sqlx::query_scalar(
-        "SELECT DISTINCT p.code FROM team_member_roles m
-         JOIN team_role_permissions p ON p.role_id = m.role_id
-         WHERE m.member_id = ? ORDER BY p.code",
-    )
-    .bind(member)
-    .fetch_all(db)
-    .await?)
+async fn grants(db: &impl ConnectionTrait, member: &str) -> Result<Vec<String>, ApiError> {
+    use team_role_permissions::{Column as Permission, Entity as Permissions};
+
+    let query = Sql::select()
+        .distinct()
+        .column((Permissions, Permission::Code))
+        .from(team_member_roles::Entity)
+        .inner_join(
+            Permissions,
+            Expr::col((Permissions, Permission::RoleId))
+                .equals((team_member_roles::Entity, team_member_roles::Column::RoleId)),
+        )
+        .and_where(team_member_roles::Column::MemberId.eq(member))
+        .order_by((Permissions, Permission::Code), Order::Asc)
+        .to_owned();
+    rows(db, &query, |row| column(row, 0)).await
 }
 
 async fn authorize(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     org: &str,
     account: &str,
     code: &str,
@@ -339,7 +351,7 @@ async fn authorize(
 }
 
 async fn member_view(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     MemberRow {
         id,
         account_id,
@@ -352,15 +364,24 @@ async fn member_view(
     actor_grants: &[String],
 ) -> Result<Member, ApiError> {
     let permissions = grants(db, &id).await?;
-    let (role_ids, role_names) = sqlx::query_as::<_, (String, String)>(
-        "SELECT r.id, r.name FROM team_member_roles m JOIN team_roles r ON r.id = m.role_id
-         WHERE m.member_id = ? ORDER BY r.code",
-    )
-    .bind(&id)
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .unzip();
+    let query = Sql::select()
+        .columns([
+            (team_roles::Entity, team_roles::Column::Id),
+            (team_roles::Entity, team_roles::Column::Name),
+        ])
+        .from(team_member_roles::Entity)
+        .inner_join(
+            team_roles::Entity,
+            Expr::col((team_roles::Entity, team_roles::Column::Id))
+                .equals((team_member_roles::Entity, team_member_roles::Column::RoleId)),
+        )
+        .and_where(team_member_roles::Column::MemberId.eq(id.as_str()))
+        .order_by((team_roles::Entity, team_roles::Column::Code), Order::Asc)
+        .to_owned();
+    let (role_ids, role_names) = rows(db, &query, |row| Ok((column(row, 0)?, column(row, 1)?)))
+        .await?
+        .into_iter()
+        .unzip();
     let remove_permission = if actor.id == id {
         LEAVE
     } else {
@@ -385,52 +406,62 @@ async fn member_view(
     })
 }
 
-async fn select_team(db: &mut SqliteConnection, org: &str, account: &str) -> Result<(), ApiError> {
-    sqlx::query(
-        "INSERT INTO team_selections (account_id, organization_id) VALUES (?, ?)
-         ON CONFLICT (account_id) DO UPDATE SET organization_id = excluded.organization_id",
+async fn select_team(db: &impl ConnectionTrait, org: &str, account: &str) -> Result<(), ApiError> {
+    team_selections::Entity::insert(team_selections::ActiveModel {
+        account_id: Set(account.to_owned()),
+        organization_id: Set(org.to_owned()),
+    })
+    .on_conflict(
+        OnConflict::column(team_selections::Column::AccountId)
+            .update_column(team_selections::Column::OrganizationId)
+            .to_owned(),
     )
-    .bind(account)
-    .bind(org)
-    .execute(db)
+    .exec_without_returning(db)
     .await?;
     Ok(())
 }
 
-async fn begin_write(
-    state: &AppState,
-    session: &Session,
-) -> Result<Transaction<'static, Sqlite>, ApiError> {
+async fn begin_write(state: &AppState, session: &Session) -> Result<DatabaseTransaction, ApiError> {
     // Check session and role grants under the same SQLite writer lock as the mutation.
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    session.revalidate(&mut *tx).await?;
+    let tx = begin_immediate(&state.db).await?;
+    session.revalidate(&tx).await?;
     Ok(tx)
 }
 
 async fn context(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
     let account = session.account_id();
-    let mut tx = state.db.begin().await?;
-    let selected: Option<String> =
-        sqlx::query_scalar("SELECT organization_id FROM team_selections WHERE account_id = ?")
-            .bind(account)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let organizations: Vec<OrgRow> = sqlx::query_as(
-        "SELECT o.id, o.name, o.owner_id FROM organizations o
-         JOIN team_members m ON m.organization_id = o.id
-         WHERE m.account_id = ? AND m.active = 1 ORDER BY o.id LIMIT 101",
-    )
-    .bind(account)
-    .fetch_all(&mut *tx)
-    .await?;
-    if organizations.len() as i64 > MEMBERSHIPS_LIMIT {
+    let tx = state.db.begin().await?;
+    let selected = team_selections::Entity::find_by_id(account)
+        .one(&tx)
+        .await?
+        .map(|selection| selection.organization_id);
+    let organizations = organizations::Entity::find()
+        .join_rev(
+            JoinType::InnerJoin,
+            team_members::Entity::belongs_to(organizations::Entity)
+                .from(team_members::Column::OrganizationId)
+                .to(organizations::Column::Id)
+                .into(),
+        )
+        .filter(team_members::Column::AccountId.eq(account))
+        .filter(team_members::Column::Active.eq(true))
+        .order_by_asc(organizations::Column::Id)
+        .limit(MEMBERSHIPS_LIMIT + 1)
+        .all(&tx)
+        .await?;
+    if organizations.len() as u64 > MEMBERSHIPS_LIMIT {
         return Err(ApiError::Conflict);
     }
     let mut available = Vec::with_capacity(organizations.len());
-    for (id, name, owner_account_id) in organizations {
-        let actor = membership(&mut tx, &id, account).await?;
-        let permissions = grants(&mut tx, &actor.id).await?;
-        let user = member_view(&mut tx, actor.clone(), &actor, &permissions).await?;
+    for organizations::Model {
+        id,
+        name,
+        owner_id: owner_account_id,
+    } in organizations
+    {
+        let actor = membership(&tx, &id, account).await?;
+        let permissions = grants(&tx, &actor.id).await?;
+        let user = member_view(&tx, actor.clone(), &actor, &permissions).await?;
         available.push(Team {
             id,
             name,
@@ -459,12 +490,12 @@ async fn permissions(
     Path((org, subject)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let account = session.account_id();
-    let mut tx = state.db.begin().await?;
-    let actor = membership(&mut tx, &org, account).await?;
+    let tx = state.db.begin().await?;
+    let actor = membership(&tx, &org, account).await?;
     if actor.id != subject {
         return Err(ApiError::Forbidden);
     }
-    let permissions = grants(&mut tx, &actor.id).await?;
+    let permissions = grants(&tx, &actor.id).await?;
     tx.commit().await?;
     Ok(ok(serde_json::json!({"permissions": permissions})))
 }
@@ -474,10 +505,10 @@ async fn switch(
     session: Session,
     Json(command): Json<Command>,
 ) -> Result<Response, ApiError> {
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
-    membership(&mut tx, &command.organization_id, account).await?;
-    select_team(&mut tx, &command.organization_id, account).await?;
+    membership(&tx, &command.organization_id, account).await?;
+    select_team(&tx, &command.organization_id, account).await?;
     tx.commit().await?;
     Ok(crate::no_content())
 }
@@ -488,19 +519,19 @@ async fn rename(
     Json(command): Json<Command>,
 ) -> Result<Response, ApiError> {
     let name = display_name(&command.name, 60)?;
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     authorize(
-        &mut tx,
+        &tx,
         &command.organization_id,
         account,
         "team.settings.update",
     )
     .await?;
-    sqlx::query("UPDATE organizations SET name = ? WHERE id = ?")
-        .bind(name)
-        .bind(command.organization_id)
-        .execute(&mut *tx)
+    organizations::Entity::update_many()
+        .col_expr(organizations::Column::Name, Expr::value(name))
+        .filter(organizations::Column::Id.eq(command.organization_id))
+        .exec(&tx)
         .await?;
     tx.commit().await?;
     Ok(crate::no_content())
@@ -527,6 +558,45 @@ fn invitation_view(
     }
 }
 
+/// Invitations joined with their team name, as `invitation_view` reads them.
+fn invitation_query() -> SelectStatement {
+    use team_invitations::{Column as Invitation, Entity as Invitations};
+
+    Sql::select()
+        .columns([
+            (Invitations, Invitation::Id),
+            (Invitations, Invitation::OrganizationId),
+        ])
+        .column((organizations::Entity, organizations::Column::Name))
+        .columns([
+            (Invitations, Invitation::AccountId),
+            (Invitations, Invitation::Version),
+            (Invitations, Invitation::ExpiresAt),
+            (Invitations, Invitation::Status),
+        ])
+        .from(Invitations)
+        .inner_join(
+            organizations::Entity,
+            Expr::col((organizations::Entity, organizations::Column::Id))
+                .equals((Invitations, Invitation::OrganizationId)),
+        )
+        .to_owned()
+}
+
+fn read_invitation(row: &QueryResult) -> Result<(InvitationRow, String), sea_orm::DbErr> {
+    Ok((
+        (
+            column(row, 0)?,
+            column(row, 1)?,
+            column(row, 2)?,
+            column(row, 3)?,
+            column(row, 4)?,
+            column(row, 5)?,
+        ),
+        column(row, 6)?,
+    ))
+}
+
 fn timestamp() -> Result<i64, ApiError> {
     let elapsed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -543,69 +613,76 @@ async fn invite(
     if email.len() > 254 || !email.contains('@') {
         return Err(ApiError::BadRequest);
     }
-    let mut tx = begin_write(&state, &session).await?;
+    use team_invitations::Column as Invitation;
+
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
-    authorize(&mut tx, org, account, "team.members.invite").await?;
-    let target: String =
-        sqlx::query_scalar("SELECT id FROM accounts WHERE email = ? AND enabled = 1")
-            .bind(email)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(ApiError::BadRequest)?;
-    let already_joined: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM team_members WHERE organization_id = ? AND account_id = ? AND active = 1)",
-    )
-    .bind(org)
-    .bind(&target)
-    .fetch_one(&mut *tx)
-    .await?;
+    authorize(&tx, org, account, "team.members.invite").await?;
+    let target = accounts::Entity::find()
+        .select_only()
+        .column(accounts::Column::Id)
+        .filter(accounts::Column::Email.eq(email))
+        .filter(accounts::Column::Enabled.eq(true))
+        .into_tuple::<String>()
+        .one(&tx)
+        .await?
+        .ok_or(ApiError::BadRequest)?;
+    let already_joined = team_members::Entity::find()
+        .filter(team_members::Column::OrganizationId.eq(org.as_str()))
+        .filter(team_members::Column::AccountId.eq(target.as_str()))
+        .filter(team_members::Column::Active.eq(true))
+        .count(&tx)
+        .await?
+        > 0;
     if already_joined {
         return Err(ApiError::Conflict);
     }
-    membership_capacity(&mut tx, &target).await?;
+    membership_capacity(&tx, &target).await?;
 
     let now = timestamp()?;
-    sqlx::query(
-        "INSERT INTO team_invitations (id, organization_id, account_id, status, expires_at)
-         VALUES (?, ?, ?, 'pending', ?)
-         ON CONFLICT (organization_id, account_id) DO UPDATE
-         SET status = 'pending', expires_at = excluded.expires_at, version = team_invitations.version + 1
-         WHERE team_invitations.status != 'pending' OR team_invitations.expires_at <= ?",
-    )
-    .bind(id())
-    .bind(org)
-    .bind(&target)
-    .bind(now + INVITE_SECONDS)
-    .bind(now)
-    .execute(&mut *tx)
+    let stored = |column: Invitation| Expr::col((team_invitations::Entity, column));
+    // Reopen a finished or expired invitation; keep a pending one unchanged.
+    let reopen = OnConflict::columns([Invitation::OrganizationId, Invitation::AccountId])
+        .value(Invitation::Status, Expr::val("pending"))
+        .update_column(Invitation::ExpiresAt)
+        .value(Invitation::Version, stored(Invitation::Version).add(1))
+        .action_and_where(
+            stored(Invitation::Status)
+                .ne("pending")
+                .or(stored(Invitation::ExpiresAt).lte(now)),
+        )
+        .to_owned();
+    team_invitations::Entity::insert(team_invitations::ActiveModel {
+        id: Set(id()),
+        organization_id: Set(org.clone()),
+        account_id: Set(target.clone()),
+        status: Set("pending".to_owned()),
+        expires_at: Set(now + INVITE_SECONDS),
+        ..Default::default()
+    })
+    .on_conflict(reopen)
+    .exec_without_returning(&tx)
     .await?;
-    let (row_id, org_id, name, target, row_version, expires_at, status) = sqlx::query_as::<
-        _,
-        (String, String, String, String, i64, i64, String),
-    >(
-        "SELECT i.id, i.organization_id, o.name, i.account_id, i.version, i.expires_at, i.status
-             FROM team_invitations i JOIN organizations o ON o.id = i.organization_id
-             WHERE i.organization_id = ? AND i.account_id = ?",
-    )
-    .bind(org)
-    .bind(target)
-    .fetch_one(&mut *tx)
-    .await?;
+    let query = invitation_query()
+        .and_where(Invitation::OrganizationId.eq(org.as_str()))
+        .and_where(Invitation::AccountId.eq(target))
+        .to_owned();
+    let (row, status) = rows(&tx, &query, read_invitation)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(ApiError::Internal)?;
     tx.commit().await?;
-    Ok(ok(invitation_view(
-        (row_id, org_id, name, target, row_version, expires_at),
-        status,
-        now,
-    )))
+    Ok(ok(invitation_view(row, status, now)))
 }
 
-async fn membership_capacity(db: &mut SqliteConnection, account: &str) -> Result<(), ApiError> {
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM team_members WHERE account_id = ? AND active = 1")
-            .bind(account)
-            .fetch_one(db)
-            .await?;
+async fn membership_capacity(db: &impl ConnectionTrait, account: &str) -> Result<(), ApiError> {
+    let count = team_members::Entity::find()
+        .filter(team_members::Column::AccountId.eq(account))
+        .filter(team_members::Column::Active.eq(true))
+        .count(db)
+        .await?;
     if count >= MEMBERSHIPS_LIMIT {
         return Err(ApiError::Conflict);
     }
@@ -625,19 +702,21 @@ async fn resolve_invitation(
         _ => return Err(ApiError::BadRequest),
     };
     required_id(&command.invitation_id)?;
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
-    let (org, target, status, current_version, expires): (String, String, String, i64, i64) =
-        sqlx::query_as(
-            "SELECT organization_id, account_id, status, version, expires_at
-             FROM team_invitations WHERE id = ?",
-        )
-        .bind(&command.invitation_id)
-        .fetch_optional(&mut *tx)
+    let team_invitations::Model {
+        organization_id: org,
+        account_id: target,
+        status,
+        version: current_version,
+        expires_at: expires,
+        ..
+    } = team_invitations::Entity::find_by_id(command.invitation_id.as_str())
+        .one(&tx)
         .await?
         .ok_or(ApiError::Forbidden)?;
     if action == "revoke" {
-        authorize(&mut tx, &org, account, "team.members.invite").await?;
+        authorize(&tx, &org, account, "team.members.invite").await?;
     } else if target != account {
         return Err(ApiError::Forbidden);
     }
@@ -652,36 +731,62 @@ async fn resolve_invitation(
         return Err(ApiError::Conflict);
     }
     if action == "accept" {
-        let owner: String = sqlx::query_scalar("SELECT owner_id FROM organizations WHERE id = ?")
-            .bind(&org)
-            .fetch_one(&mut *tx)
-            .await?;
-        membership(&mut tx, &org, &owner).await?;
-        membership_capacity(&mut tx, account).await?;
-        let member: String = sqlx::query_scalar(
-            "INSERT INTO team_members (id, organization_id, account_id) VALUES (?, ?, ?)
-             ON CONFLICT (organization_id, account_id) DO UPDATE
-             SET active = 1, version = team_members.version + 1
-             WHERE team_members.active = 0 RETURNING id",
+        let owner = organizations::Entity::find_by_id(org.as_str())
+            .one(&tx)
+            .await?
+            .ok_or(ApiError::Internal)?
+            .owner_id;
+        membership(&tx, &org, &owner).await?;
+        membership_capacity(&tx, account).await?;
+        let rejoin = OnConflict::columns([
+            team_members::Column::OrganizationId,
+            team_members::Column::AccountId,
+        ])
+        .value(team_members::Column::Active, Expr::val(true))
+        .value(
+            team_members::Column::Version,
+            Expr::col((team_members::Entity, team_members::Column::Version)).add(1),
         )
-        .bind(id())
-        .bind(&org)
-        .bind(account)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(ApiError::Conflict)?;
-        let base: String = sqlx::query_scalar(
-            "SELECT id FROM team_roles WHERE organization_id = ? AND code = 'member'",
-        )
-        .bind(&org)
-        .fetch_one(&mut *tx)
+        .action_and_where(Expr::col((team_members::Entity, team_members::Column::Active)).eq(false))
+        .to_owned();
+        let joined = team_members::Entity::insert(team_members::ActiveModel {
+            id: Set(id()),
+            organization_id: Set(org.clone()),
+            account_id: Set(account.to_owned()),
+            ..Default::default()
+        })
+        .on_conflict(rejoin)
+        .exec_without_returning(&tx)
         .await?;
-        attach_role(&mut tx, &org, &member, &base).await?;
+        if joined == 0 {
+            return Err(ApiError::Conflict);
+        }
+        let member = team_members::Entity::find()
+            .filter(team_members::Column::OrganizationId.eq(org.as_str()))
+            .filter(team_members::Column::AccountId.eq(account))
+            .one(&tx)
+            .await?
+            .ok_or(ApiError::Internal)?
+            .id;
+        let base = team_roles::Entity::find()
+            .select_only()
+            .column(team_roles::Column::Id)
+            .filter(team_roles::Column::OrganizationId.eq(org.as_str()))
+            .filter(team_roles::Column::Code.eq("member"))
+            .into_tuple::<String>()
+            .one(&tx)
+            .await?
+            .ok_or(ApiError::Internal)?;
+        attach_role(&tx, &org, &member, &base).await?;
     }
-    sqlx::query("UPDATE team_invitations SET status = ?, version = version + 1 WHERE id = ?")
-        .bind(next)
-        .bind(command.invitation_id)
-        .execute(&mut *tx)
+    team_invitations::Entity::update_many()
+        .col_expr(team_invitations::Column::Status, Expr::value(next))
+        .col_expr(
+            team_invitations::Column::Version,
+            Expr::col(team_invitations::Column::Version).add(1),
+        )
+        .filter(team_invitations::Column::Id.eq(command.invitation_id))
+        .exec(&tx)
         .await?;
     tx.commit().await?;
     Ok(crate::no_content())
@@ -695,42 +800,43 @@ async fn invitations(
 ) -> Result<Response, ApiError> {
     let (number, limit, offset) = page.bounds()?;
     let account = session.account_id();
-    let mut tx = state.db.begin().await?;
+    let tx = state.db.begin().await?;
     let org = page.organization_id.as_deref();
     if let Some(org) = org {
-        authorize(&mut tx, org, account, "team.members.invite").await?;
+        authorize(&tx, org, account, "team.members.invite").await?;
     }
     let now = timestamp()?;
-    let rows = sqlx::query_as::<_, (String, String, String, String, i64, i64, String)>(
-        "SELECT i.id, i.organization_id, o.name, i.account_id, i.version, i.expires_at, i.status
-         FROM team_invitations i JOIN organizations o ON o.id = i.organization_id
-         WHERE ((? IS NULL AND i.account_id = ?) OR i.organization_id = ?)
-         ORDER BY i.id LIMIT ? OFFSET ?",
-    )
-    .bind(org)
-    .bind(account)
-    .bind(org)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(&mut *tx)
-    .await?;
-    let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM team_invitations
-         WHERE ((? IS NULL AND account_id = ?) OR organization_id = ?)",
-    )
-    .bind(org)
-    .bind(account)
-    .bind(org)
-    .fetch_one(&mut *tx)
-    .await?;
+    // A team's invitations for its managers, otherwise the caller's own invitations.
+    let visible = match org {
+        Some(org) => team_invitations::Column::OrganizationId.eq(org),
+        None => team_invitations::Column::AccountId.eq(account),
+    };
+    let query = invitation_query()
+        .and_where(visible.clone())
+        .order_by(
+            (team_invitations::Entity, team_invitations::Column::Id),
+            Order::Asc,
+        )
+        .limit(limit as u64)
+        .offset(offset as u64)
+        .to_owned();
+    let entries = rows(&tx, &query, read_invitation).await?;
+    let total = team_invitations::Entity::find()
+        .filter(visible)
+        .count(&tx)
+        .await?;
     tx.commit().await?;
-    let entries: Vec<_> = rows
+    let entries: Vec<_> = entries
         .into_iter()
-        .map(|(id, org, name, account, version, expires, status)| {
-            invitation_view((id, org, name, account, version, expires), status, now)
-        })
+        .map(|(row, status)| invitation_view(row, status, now))
         .collect();
-    Ok(crate::page(&uri, number, limit, total, entries))
+    Ok(crate::page(
+        &uri,
+        number,
+        limit,
+        page_total(total)?,
+        entries,
+    ))
 }
 
 async fn members(
@@ -742,28 +848,30 @@ async fn members(
     let org = page.organization()?;
     let (number, limit, offset) = page.bounds()?;
     let account = session.account_id();
-    let mut tx = state.db.begin().await?;
-    let (actor, grants) = authorize(&mut tx, org, account, "team.members.read").await?;
-    let rows = sqlx::query_as::<_, MemberRow>(
-        "SELECT id, account_id, organization_id, display_name, owner, version
-         FROM active_team_members WHERE organization_id = ? ORDER BY id LIMIT ? OFFSET ?",
-    )
-    .bind(org)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(&mut *tx)
-    .await?;
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM active_team_members WHERE organization_id = ?")
-            .bind(org)
-            .fetch_one(&mut *tx)
-            .await?;
+    let tx = state.db.begin().await?;
+    let (actor, grants) = authorize(&tx, org, account, "team.members.read").await?;
+    let in_team = active_team_members::Entity::find()
+        .filter(active_team_members::Column::OrganizationId.eq(org));
+    let rows = in_team
+        .clone()
+        .order_by_asc(active_team_members::Column::Id)
+        .limit(limit as u64)
+        .offset(offset as u64)
+        .all(&tx)
+        .await?;
+    let total = in_team.count(&tx).await?;
     let mut entries = Vec::with_capacity(rows.len());
     for row in rows {
-        entries.push(member_view(&mut tx, row, &actor, &grants).await?);
+        entries.push(member_view(&tx, row, &actor, &grants).await?);
     }
     tx.commit().await?;
-    Ok(crate::page(&uri, number, limit, total, entries))
+    Ok(crate::page(
+        &uri,
+        number,
+        limit,
+        page_total(total)?,
+        entries,
+    ))
 }
 
 async fn remove(
@@ -771,32 +879,37 @@ async fn remove(
     session: Session,
     Json(command): Json<Command>,
 ) -> Result<Response, ApiError> {
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
-    let actor = membership(&mut tx, org, account).await?;
-    let member = member_target(&mut tx, org, &command.member_id).await?;
+    let actor = membership(&tx, org, account).await?;
+    let member = member_target(&tx, org, &command.member_id).await?;
     let action = if actor.id == member.id {
         LEAVE
     } else {
         "team.members.remove"
     };
-    if member.owner || !allows(&grants(&mut tx, &actor.id).await?, action) {
+    if member.owner || !allows(&grants(&tx, &actor.id).await?, action) {
         return Err(ApiError::Forbidden);
     }
     version(command.version, member.version)?;
-    sqlx::query("DELETE FROM team_member_roles WHERE member_id = ?")
-        .bind(&member.id)
-        .execute(&mut *tx)
+    team_member_roles::Entity::delete_many()
+        .filter(team_member_roles::Column::MemberId.eq(member.id.as_str()))
+        .exec(&tx)
         .await?;
-    sqlx::query("UPDATE team_members SET active = 0, version = version + 1 WHERE id = ?")
-        .bind(&member.id)
-        .execute(&mut *tx)
+    team_members::Entity::update_many()
+        .col_expr(team_members::Column::Active, Expr::value(false))
+        .col_expr(
+            team_members::Column::Version,
+            next_version(team_members::Column::Version),
+        )
+        .filter(team_members::Column::Id.eq(member.id.as_str()))
+        .exec(&tx)
         .await?;
-    sqlx::query("DELETE FROM team_selections WHERE account_id = ? AND organization_id = ?")
-        .bind(&member.account_id)
-        .bind(org)
-        .execute(&mut *tx)
+    team_selections::Entity::delete_many()
+        .filter(team_selections::Column::AccountId.eq(member.account_id.as_str()))
+        .filter(team_selections::Column::OrganizationId.eq(org.as_str()))
+        .exec(&tx)
         .await?;
     tx.commit().await?;
     Ok(crate::no_content())
@@ -808,40 +921,47 @@ async fn rename_member(
     Json(command): Json<Command>,
 ) -> Result<Response, ApiError> {
     let nickname = display_name(&command.nickname, 64)?;
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
-    authorize(&mut tx, org, account, "team.members.nickname.update").await?;
-    let member = member_target(&mut tx, org, &command.member_id).await?;
+    authorize(&tx, org, account, "team.members.nickname.update").await?;
+    let member = member_target(&tx, org, &command.member_id).await?;
     version(command.version, member.version)?;
-    sqlx::query("UPDATE team_members SET nickname = ?, version = version + 1 WHERE id = ?")
-        .bind(nickname)
-        .bind(member.id)
-        .execute(&mut *tx)
+    team_members::Entity::update_many()
+        .col_expr(team_members::Column::Nickname, Expr::value(nickname))
+        .col_expr(
+            team_members::Column::Version,
+            next_version(team_members::Column::Version),
+        )
+        .filter(team_members::Column::Id.eq(member.id))
+        .exec(&tx)
         .await?;
     tx.commit().await?;
     Ok(crate::no_content())
 }
 
+fn next_version<C: sea_orm::ColumnTrait>(column: C) -> Expr {
+    Expr::col(column).add(1)
+}
+
 async fn attach_role(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     org: &str,
     member: &str,
     role: &str,
 ) -> Result<(), ApiError> {
-    sqlx::query(
-        "INSERT INTO team_member_roles (organization_id, member_id, role_id) VALUES (?, ?, ?)",
-    )
-    .bind(org)
-    .bind(member)
-    .bind(role)
-    .execute(db)
+    team_member_roles::Entity::insert(team_member_roles::ActiveModel {
+        organization_id: Set(org.to_owned()),
+        member_id: Set(member.to_owned()),
+        role_id: Set(role.to_owned()),
+    })
+    .exec_without_returning(db)
     .await?;
     Ok(())
 }
 
 async fn insert_role(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     org: &str,
     code: &str,
     name: &str,
@@ -849,80 +969,87 @@ async fn insert_role(
     permissions: &[&str],
 ) -> Result<String, ApiError> {
     let role = id();
-    sqlx::query(
-        "INSERT INTO team_roles (id, organization_id, code, name, protected)
-         VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(&role)
-    .bind(org)
-    .bind(code)
-    .bind(name)
-    .bind(protected)
-    .execute(&mut *db)
+    team_roles::Entity::insert(team_roles::ActiveModel {
+        id: Set(role.clone()),
+        organization_id: Set(org.to_owned()),
+        code: Set(code.to_owned()),
+        name: Set(name.to_owned()),
+        protected: Set(protected),
+        ..Default::default()
+    })
+    .exec_without_returning(db)
     .await?;
     insert_permissions(db, &role, permissions).await?;
     Ok(role)
 }
 
 async fn insert_permissions(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     role: &str,
     permissions: &[&str],
 ) -> Result<(), ApiError> {
-    for permission in permissions {
-        sqlx::query("INSERT INTO team_role_permissions (role_id, code) VALUES (?, ?)")
-            .bind(role)
-            .bind(permission)
-            .execute(&mut *db)
-            .await?;
+    if permissions.is_empty() {
+        return Ok(());
     }
+    team_role_permissions::Entity::insert_many(permissions.iter().map(|code| {
+        team_role_permissions::ActiveModel {
+            role_id: Set(role.to_owned()),
+            code: Set((*code).to_owned()),
+        }
+    }))
+    .exec_without_returning(db)
+    .await?;
     Ok(())
 }
 
-async fn role_codes(db: &mut SqliteConnection, role: &str) -> Result<Vec<String>, ApiError> {
-    Ok(
-        sqlx::query_scalar(
-            "SELECT code FROM team_role_permissions WHERE role_id = ? ORDER BY code",
-        )
-        .bind(role)
-        .fetch_all(db)
-        .await?,
-    )
+async fn role_codes(db: &impl ConnectionTrait, role: &str) -> Result<Vec<String>, ApiError> {
+    Ok(team_role_permissions::Entity::find()
+        .select_only()
+        .column(team_role_permissions::Column::Code)
+        .filter(team_role_permissions::Column::RoleId.eq(role))
+        .order_by_asc(team_role_permissions::Column::Code)
+        .into_tuple()
+        .all(db)
+        .await?)
 }
 
 async fn role_target(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     org: &str,
     role: &str,
 ) -> Result<RoleRow, ApiError> {
     required_id(role)?;
-    sqlx::query_as(
-        "SELECT id, code, name, protected, version
-         FROM team_roles WHERE organization_id = ? AND id = ?",
-    )
-    .bind(org)
-    .bind(role)
-    .fetch_optional(db)
-    .await?
-    .ok_or(ApiError::Forbidden)
+    team_roles::Entity::find()
+        .filter(team_roles::Column::OrganizationId.eq(org))
+        .filter(team_roles::Column::Id.eq(role))
+        .one(db)
+        .await?
+        .ok_or(ApiError::Forbidden)
 }
 
 async fn custom_member_roles(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     member: &str,
 ) -> Result<BTreeSet<String>, ApiError> {
-    let roles: Vec<String> = sqlx::query_scalar(
-        "SELECT r.id FROM team_roles r JOIN team_member_roles m ON m.role_id = r.id
-         WHERE m.member_id = ? AND r.protected = 0",
-    )
-    .bind(member)
-    .fetch_all(db)
-    .await?;
-    Ok(roles.into_iter().collect())
+    let query = Sql::select()
+        .column((team_roles::Entity, team_roles::Column::Id))
+        .from(team_roles::Entity)
+        .inner_join(
+            team_member_roles::Entity,
+            Expr::col((team_member_roles::Entity, team_member_roles::Column::RoleId))
+                .equals((team_roles::Entity, team_roles::Column::Id)),
+        )
+        .and_where(team_member_roles::Column::MemberId.eq(member))
+        .and_where(team_roles::Column::Protected.eq(false))
+        .to_owned();
+    Ok(rows(db, &query, |row| column(row, 0))
+        .await?
+        .into_iter()
+        .collect())
 }
 
 async fn may_manage(
-    db: &mut SqliteConnection,
+    db: &impl ConnectionTrait,
     actor: &MemberRow,
     actor_permissions: &[String],
     role: &RoleRow,
@@ -931,13 +1058,12 @@ async fn may_manage(
     if role.protected || delegated_codes(actor_permissions, permissions).is_err() {
         return Ok(false);
     }
-    let used_by_actor = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM team_member_roles WHERE member_id = ? AND role_id = ?)",
-    )
-    .bind(&actor.id)
-    .bind(&role.id)
-    .fetch_one(db)
-    .await?;
+    let used_by_actor = team_member_roles::Entity::find()
+        .filter(team_member_roles::Column::MemberId.eq(actor.id.as_str()))
+        .filter(team_member_roles::Column::RoleId.eq(role.id.as_str()))
+        .count(db)
+        .await?
+        > 0;
     Ok(!used_by_actor)
 }
 
@@ -950,34 +1076,30 @@ async fn roles(
     let org = page.organization()?;
     let (number, limit, offset) = page.bounds()?;
     let account = session.account_id();
-    let mut tx = state.db.begin().await?;
-    let (actor, grants) = authorize(&mut tx, org, account, "team.roles.read").await?;
-    let rows: Vec<RoleRow> = sqlx::query_as(
-        "SELECT id, code, name, protected, version FROM team_roles
-         WHERE organization_id = ? ORDER BY code LIMIT ? OFFSET ?",
-    )
-    .bind(org)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(&mut *tx)
-    .await?;
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM team_roles WHERE organization_id = ?")
-            .bind(org)
-            .fetch_one(&mut *tx)
-            .await?;
+    let tx = state.db.begin().await?;
+    let (actor, grants) = authorize(&tx, org, account, "team.roles.read").await?;
+    let in_team = team_roles::Entity::find().filter(team_roles::Column::OrganizationId.eq(org));
+    let rows = in_team
+        .clone()
+        .order_by_asc(team_roles::Column::Code)
+        .limit(limit as u64)
+        .offset(offset as u64)
+        .all(&tx)
+        .await?;
+    let total = in_team.count(&tx).await?;
     let mut entries = Vec::with_capacity(rows.len());
     for row in rows {
-        let permissions = role_codes(&mut tx, &row.id).await?;
+        let permissions = role_codes(&tx, &row.id).await?;
         let can_manage = (allows(&grants, "team.roles.permissions.update")
             || allows(&grants, "team.roles.delete"))
-            && may_manage(&mut tx, &actor, &grants, &row, &permissions).await?;
+            && may_manage(&tx, &actor, &grants, &row, &permissions).await?;
         let RoleRow {
             id,
             code,
             name,
             protected,
             version,
+            ..
         } = row;
         entries.push(Role {
             id,
@@ -991,7 +1113,13 @@ async fn roles(
         });
     }
     tx.commit().await?;
-    Ok(crate::page(&uri, number, limit, total, entries))
+    Ok(crate::page(
+        &uri,
+        number,
+        limit,
+        page_total(total)?,
+        entries,
+    ))
 }
 
 async fn create_role(
@@ -1011,23 +1139,22 @@ async fn create_role(
     {
         return Err(ApiError::BadRequest);
     }
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
-    let (_, grants) = authorize(&mut tx, org, account, "team.roles.create").await?;
+    let (_, grants) = authorize(&tx, org, account, "team.roles.create").await?;
     if !command.codes.is_empty() && !allows(&grants, "team.roles.permissions.update") {
         return Err(ApiError::Forbidden);
     }
     let permissions = delegated_codes(&grants, &command.codes)?;
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM team_roles WHERE organization_id = ?")
-            .bind(org)
-            .fetch_one(&mut *tx)
-            .await?;
+    let count = team_roles::Entity::find()
+        .filter(team_roles::Column::OrganizationId.eq(org.as_str()))
+        .count(&tx)
+        .await?;
     if count >= ROLES_LIMIT {
         return Err(ApiError::Conflict);
     }
-    insert_role(&mut tx, org, role_code, name, false, &permissions).await?;
+    insert_role(&tx, org, role_code, name, false, &permissions).await?;
     tx.commit().await?;
     Ok(crate::no_content())
 }
@@ -1038,26 +1165,30 @@ async fn update_role(
     Json(command): Json<Command>,
 ) -> Result<Response, ApiError> {
     let name = display_name(&command.name, 60)?;
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
-    let (actor, grants) = authorize(&mut tx, org, account, "team.roles.permissions.update").await?;
-    let role = role_target(&mut tx, org, &command.role_id).await?;
-    let current = role_codes(&mut tx, &role.id).await?;
-    if !may_manage(&mut tx, &actor, &grants, &role, &current).await? {
+    let (actor, grants) = authorize(&tx, org, account, "team.roles.permissions.update").await?;
+    let role = role_target(&tx, org, &command.role_id).await?;
+    let current = role_codes(&tx, &role.id).await?;
+    if !may_manage(&tx, &actor, &grants, &role, &current).await? {
         return Err(ApiError::Forbidden);
     }
     version(command.version, role.version)?;
     let permissions = delegated_codes(&grants, &command.codes)?;
-    sqlx::query("DELETE FROM team_role_permissions WHERE role_id = ?")
-        .bind(&role.id)
-        .execute(&mut *tx)
+    team_role_permissions::Entity::delete_many()
+        .filter(team_role_permissions::Column::RoleId.eq(role.id.as_str()))
+        .exec(&tx)
         .await?;
-    insert_permissions(&mut tx, &role.id, &permissions).await?;
-    sqlx::query("UPDATE team_roles SET name = ?, version = version + 1 WHERE id = ?")
-        .bind(name)
-        .bind(&role.id)
-        .execute(&mut *tx)
+    insert_permissions(&tx, &role.id, &permissions).await?;
+    team_roles::Entity::update_many()
+        .col_expr(team_roles::Column::Name, Expr::value(name))
+        .col_expr(
+            team_roles::Column::Version,
+            next_version(team_roles::Column::Version),
+        )
+        .filter(team_roles::Column::Id.eq(role.id.as_str()))
+        .exec(&tx)
         .await?;
     tx.commit().await?;
     Ok(crate::no_content())
@@ -1068,28 +1199,34 @@ async fn delete_role(
     session: Session,
     Json(command): Json<Command>,
 ) -> Result<Response, ApiError> {
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
-    let (actor, grants) = authorize(&mut tx, org, account, "team.roles.delete").await?;
-    let role = role_target(&mut tx, org, &command.role_id).await?;
-    let permissions = role_codes(&mut tx, &role.id).await?;
-    if !may_manage(&mut tx, &actor, &grants, &role, &permissions).await? {
+    let (actor, grants) = authorize(&tx, org, account, "team.roles.delete").await?;
+    let role = role_target(&tx, org, &command.role_id).await?;
+    let permissions = role_codes(&tx, &role.id).await?;
+    if !may_manage(&tx, &actor, &grants, &role, &permissions).await? {
         return Err(ApiError::Forbidden);
     }
     version(command.version, role.version)?;
     // Role deletion revokes bound grants and advances affected member versions together.
-    sqlx::query(
-        "UPDATE team_members SET version = version + 1
-         WHERE id IN (SELECT member_id FROM team_member_roles WHERE role_id = ?)",
-    )
-    .bind(&role.id)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("DELETE FROM team_roles WHERE id = ?")
-        .bind(role.id)
-        .execute(&mut *tx)
+    team_members::Entity::update_many()
+        .col_expr(
+            team_members::Column::Version,
+            next_version(team_members::Column::Version),
+        )
+        .filter(
+            team_members::Column::Id.in_subquery(
+                Sql::select()
+                    .column(team_member_roles::Column::MemberId)
+                    .from(team_member_roles::Entity)
+                    .and_where(team_member_roles::Column::RoleId.eq(role.id.as_str()))
+                    .to_owned(),
+            ),
+        )
+        .exec(&tx)
         .await?;
+    team_roles::Entity::delete_by_id(role.id).exec(&tx).await?;
     tx.commit().await?;
     Ok(crate::no_content())
 }
@@ -1107,18 +1244,18 @@ async fn assign_roles(
     if requests.len() != count {
         return Err(ApiError::BadRequest);
     }
-    let mut tx = begin_write(&state, &session).await?;
+    let tx = begin_write(&state, &session).await?;
     let account = session.account_id();
     let org = &command.organization_id;
-    let (actor, grants) = authorize(&mut tx, org, account, "team.members.roles.assign").await?;
-    let member = member_target(&mut tx, org, &command.member_id).await?;
+    let (actor, grants) = authorize(&tx, org, account, "team.members.roles.assign").await?;
+    let member = member_target(&tx, org, &command.member_id).await?;
     if member.owner || member.id == actor.id {
         return Err(ApiError::Forbidden);
     }
     version(command.version, member.version)?;
     let mut requested = BTreeSet::new();
     for request in requests {
-        let role = role_target(&mut tx, org, &request).await?;
+        let role = role_target(&tx, org, &request).await?;
         if role.code == "member" {
             continue;
         }
@@ -1127,24 +1264,26 @@ async fn assign_roles(
         }
         requested.insert(request);
     }
-    let previous = custom_member_roles(&mut tx, &member.id).await?;
+    let previous = custom_member_roles(&tx, &member.id).await?;
     for role in previous.symmetric_difference(&requested) {
-        let permissions = role_codes(&mut tx, role).await?;
+        let permissions = role_codes(&tx, role).await?;
         delegated_codes(&grants, &permissions)?;
     }
     for role in previous.difference(&requested) {
-        sqlx::query("DELETE FROM team_member_roles WHERE member_id = ? AND role_id = ?")
-            .bind(&member.id)
-            .bind(role)
-            .execute(&mut *tx)
+        team_member_roles::Entity::delete_by_id((member.id.clone(), role.clone()))
+            .exec(&tx)
             .await?;
     }
     for role in requested.difference(&previous) {
-        attach_role(&mut tx, org, &member.id, role).await?;
+        attach_role(&tx, org, &member.id, role).await?;
     }
-    sqlx::query("UPDATE team_members SET version = version + 1 WHERE id = ?")
-        .bind(member.id)
-        .execute(&mut *tx)
+    team_members::Entity::update_many()
+        .col_expr(
+            team_members::Column::Version,
+            next_version(team_members::Column::Version),
+        )
+        .filter(team_members::Column::Id.eq(member.id))
+        .exec(&tx)
         .await?;
     tx.commit().await?;
     Ok(crate::no_content())
@@ -1156,55 +1295,56 @@ mod tests {
 
     #[tokio::test]
     async fn ownership_alone_does_not_grant_permissions_or_allow_foreign_roles() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
+        let mut options = sea_orm::ConnectOptions::new("sqlite::memory:");
+        options.max_connections(1).sqlx_logging(false);
+        let db = sea_orm::Database::connect(options)
             .await
             .expect("open isolated team database");
         crate::migrate(&db).await.expect("migrate team fixtures");
-        let mut tx = db.begin().await.expect("begin fixture transaction");
+        let tx = db.begin().await.expect("begin fixture transaction");
         for name in ["alpha", "beta"] {
-            sqlx::query(
-                "INSERT INTO accounts (id, username, email, display_name, password_hash)
-                 VALUES (?, ?, ? || '@example.invalid', ?, 'fixture')",
-            )
-            .bind(name)
-            .bind(name)
-            .bind(name)
-            .bind(name)
-            .execute(&mut *tx)
+            accounts::Entity::insert(accounts::ActiveModel {
+                id: Set(name.to_owned()),
+                username: Set(name.to_owned()),
+                email: Set(format!("{name}@example.invalid")),
+                display_name: Set(name.to_owned()),
+                password_hash: Set("fixture".to_owned()),
+                ..Default::default()
+            })
+            .exec_without_returning(&tx)
             .await
             .expect("create fixture account");
-            create_personal_team(&mut tx, name, name)
+            create_personal_team(&tx, name, name)
                 .await
                 .expect("create fixture team");
         }
-        let org = personal_id_in_transaction(&mut tx, "alpha").await;
-        let other_org = personal_id_in_transaction(&mut tx, "beta").await;
+        let org = personal_id(&tx, "alpha").await;
+        let other_org = personal_id(&tx, "beta").await;
 
-        let (owner, _) = authorize(&mut tx, &org, "alpha", "team.members.read")
+        let (owner, _) = authorize(&tx, &org, "alpha", "team.members.read")
             .await
             .expect("owner role grants member reads");
-        let foreign_role: String = sqlx::query_scalar(
-            "SELECT id FROM team_roles WHERE organization_id = ? AND code = 'owner'",
-        )
-        .bind(other_org)
-        .fetch_one(&mut *tx)
-        .await
-        .expect("fetch another team's owner role");
+        let foreign_role = team_roles::Entity::find()
+            .filter(team_roles::Column::OrganizationId.eq(other_org))
+            .filter(team_roles::Column::Code.eq("owner"))
+            .one(&tx)
+            .await
+            .expect("fetch another team's owner role")
+            .expect("the other team has an owner role")
+            .id;
         assert!(
-            attach_role(&mut tx, &org, &owner.id, &foreign_role)
+            attach_role(&tx, &org, &owner.id, &foreign_role)
                 .await
                 .is_err()
         );
 
-        sqlx::query("DELETE FROM team_member_roles WHERE member_id = ?")
-            .bind(owner.id)
-            .execute(&mut *tx)
+        team_member_roles::Entity::delete_many()
+            .filter(team_member_roles::Column::MemberId.eq(owner.id))
+            .exec(&tx)
             .await
             .expect("remove owner's role for the fixture");
         assert_eq!(
-            authorize(&mut tx, &org, "alpha", "team.members.read")
+            authorize(&tx, &org, "alpha", "team.members.read")
                 .await
                 .unwrap_err(),
             ApiError::Forbidden,
@@ -1212,11 +1352,13 @@ mod tests {
         );
     }
 
-    async fn personal_id_in_transaction(db: &mut SqliteConnection, owner: &str) -> String {
-        sqlx::query_scalar("SELECT id FROM organizations WHERE owner_id = ?")
-            .bind(owner)
-            .fetch_one(db)
+    async fn personal_id(db: &impl ConnectionTrait, owner: &str) -> String {
+        organizations::Entity::find()
+            .filter(organizations::Column::OwnerId.eq(owner))
+            .one(db)
             .await
             .expect("find fixture organization")
+            .expect("the fixture owns a team")
+            .id
     }
 }

@@ -14,7 +14,10 @@ use axum::{
     middleware::{self, Next},
     response::Response,
 };
-use bifang_example_server::rest::{PROBLEM_JSON, problem};
+use bifang_example_server::{
+    rest::{PROBLEM_JSON, problem},
+    settings::Settings,
+};
 use serde_json::Value;
 use tower_http::{
     catch_panic::CatchPanicLayer,
@@ -35,14 +38,14 @@ pub(crate) struct Logging {
 }
 
 impl Logging {
-    pub(crate) fn init() -> Result<Self, Box<dyn std::error::Error>> {
+    pub(crate) fn init(settings: &Settings) -> anyhow::Result<Self> {
         let writer = BoxMakeWriter::new(io::stderr);
 
         #[cfg(feature = "log-file")]
         let (writer, _writer_guard) = if matches!(LOG_OUTPUT, "file" | "both") {
             use tracing_subscriber::fmt::writer::MakeWriterExt;
 
-            let directory = env::var_os("BIFANG_LOG_DIR").unwrap_or_else(|| "logs".into());
+            let directory = settings.log_dir.as_deref().unwrap_or("logs");
             let appender = tracing_appender::rolling::Builder::new()
                 .rotation(tracing_appender::rolling::Rotation::DAILY)
                 .filename_prefix("server")
@@ -61,7 +64,7 @@ impl Logging {
         };
 
         if !cfg!(feature = "log-file") && LOG_OUTPUT != "console" {
-            return Err(io::Error::other("file logging requires the log-file feature").into());
+            anyhow::bail!("file logging requires the log-file feature");
         }
 
         let filter = match env::var("RUST_LOG") {
@@ -72,17 +75,13 @@ impl Logging {
         let logger = tracing_subscriber::fmt()
             .with_env_filter(filter)
             .with_writer(writer);
-        match env::var("BIFANG_LOG_FORMAT") {
-            Ok(value) if value == "json" => logger.json().try_init().map_err(io::Error::other)?,
-            Ok(value) if value == "text" => logger
+        match settings.log_format.as_deref() {
+            Some("json") => logger.json().try_init().map_err(io::Error::other)?,
+            Some("text") | None => logger
                 .with_ansi(false)
                 .try_init()
                 .map_err(io::Error::other)?,
-            Err(env::VarError::NotPresent) => logger
-                .with_ansi(false)
-                .try_init()
-                .map_err(io::Error::other)?,
-            _ => return Err(io::Error::other("BIFANG_LOG_FORMAT must be json or text").into()),
+            Some(_) => anyhow::bail!("BIFANG_LOG_FORMAT must be json or text"),
         };
         Ok(Self {
             #[cfg(feature = "log-file")]
@@ -154,7 +153,7 @@ fn negotiate_locale(headers: &HeaderMap) -> &'static str {
 }
 
 /// Completes an RFC 9457 problem: localized `detail` when it is missing or equals `code`,
-/// plus `instance` and the `request_id` extension member.
+/// plus `instance` and the `requestId` extension member.
 fn localize_problem(body: &mut Value, locale: &str, request_id: &str, path: &str) -> bool {
     let Some(code) = body["code"].as_str().map(str::to_owned) else {
         return false;
@@ -168,7 +167,7 @@ fn localize_problem(body: &mut Value, locale: &str, request_id: &str, path: &str
     if body.get("instance").is_none() {
         body["instance"] = Value::String(path.to_owned());
     }
-    body["request_id"] = Value::String(request_id.to_owned());
+    body["requestId"] = Value::String(request_id.to_owned());
     true
 }
 
@@ -307,11 +306,11 @@ async fn limit_requests(State(rate): State<RateLimit>, request: Request, next: N
             allowed
         }
         Err(_) => {
-            return problem(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
+            return problem(StatusCode::SERVICE_UNAVAILABLE, "server.unavailable");
         }
     };
     if !allowed {
-        let mut response = problem(StatusCode::TOO_MANY_REQUESTS, "too_many_requests");
+        let mut response = problem(StatusCode::TOO_MANY_REQUESTS, "request.rateLimited");
         response
             .headers_mut()
             .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
@@ -417,35 +416,28 @@ impl SubscriptionOrigins {
     }
 }
 
-pub(crate) fn configure(router: Router) -> Result<Router, Box<dyn std::error::Error>> {
+pub(crate) fn configure(router: Router, settings: &Settings) -> anyhow::Result<Router> {
     let mut router = router
-        .fallback(|| async { problem(StatusCode::NOT_FOUND, "route_not_found") })
+        .fallback(|| async { problem(StatusCode::NOT_FOUND, "route.notFound") })
         .method_not_allowed_fallback(|| async {
-            problem(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+            problem(StatusCode::METHOD_NOT_ALLOWED, "route.methodNotAllowed")
         });
-    match env::var("BIFANG_RATE_LIMIT_PER_SECOND") {
-        Ok(value) => {
-            let limit = value.parse::<NonZeroU32>().map_err(|_| {
-                io::Error::other("BIFANG_RATE_LIMIT_PER_SECOND requires a positive integer")
-            })?;
-            let rate = RateLimit {
-                limit,
-                window: Arc::new(Mutex::new((Instant::now(), 0))),
-            };
-            router = router.layer(middleware::from_fn_with_state(rate, limit_requests));
-        }
-        Err(env::VarError::NotPresent) => {}
-        Err(error) => return Err(error.into()),
+    if let Some(value) = &settings.rate_limit_per_second {
+        let limit = value.parse::<NonZeroU32>().map_err(|_| {
+            io::Error::other("BIFANG_RATE_LIMIT_PER_SECOND requires a positive integer")
+        })?;
+        let rate = RateLimit {
+            limit,
+            window: Arc::new(Mutex::new((Instant::now(), 0))),
+        };
+        router = router.layer(middleware::from_fn_with_state(rate, limit_requests));
     }
-    let origins = match env::var("BIFANG_CORS_ORIGINS") {
-        Ok(origins) if !origins.trim().is_empty() => allowed_origins(&origins)?,
-        Err(env::VarError::NotPresent)
-            if cfg!(debug_assertions) && !DEFAULT_DEV_CORS_ORIGINS.is_empty() =>
-        {
+    let origins = match settings.cors_origins.as_deref() {
+        Some(origins) if !origins.trim().is_empty() => allowed_origins(origins)?,
+        None if cfg!(debug_assertions) && !DEFAULT_DEV_CORS_ORIGINS.is_empty() => {
             allowed_origins(DEFAULT_DEV_CORS_ORIGINS)?
         }
-        Ok(_) | Err(env::VarError::NotPresent) => Vec::new(),
-        Err(error) => return Err(error.into()),
+        Some(_) | None => Vec::new(),
     };
     #[cfg(feature = "graphql-subscription")]
     let mut router = router.layer(axum::Extension(SubscriptionOrigins(origins.clone())));
@@ -455,7 +447,7 @@ pub(crate) fn configure(router: Router) -> Result<Router, Box<dyn std::error::Er
     Ok(with_request_layers(
         router
             .layer(CatchPanicLayer::custom(|_| {
-                problem(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+                problem(StatusCode::INTERNAL_SERVER_ERROR, "server.internal")
             }))
             .layer(middleware::from_fn(localize)),
     ))
@@ -464,7 +456,7 @@ pub(crate) fn configure(router: Router) -> Result<Router, Box<dyn std::error::Er
 #[cfg(test)]
 mod tests {
     use super::{
-        Locale, Router, X_REQUEST_ID, catalog, configure, negotiate_locale, problem,
+        Locale, Router, Settings, X_REQUEST_ID, catalog, configure, negotiate_locale, problem,
         with_request_layers,
     };
     use axum::{
@@ -517,7 +509,7 @@ mod tests {
     }
 
     async fn call(router: Router, uri: &str, x_lang: &str) -> (axum::http::response::Parts, Value) {
-        let response = configure(router)
+        let response = configure(router, &Settings::default())
             .expect("configure router")
             .oneshot(
                 Request::builder()
@@ -559,8 +551,8 @@ mod tests {
                 "status": 404,
                 "detail": "The requested endpoint does not exist",
                 "instance": "/missing",
-                "code": "route_not_found",
-                "request_id": request_id,
+                "code": "route.notFound",
+                "requestId": request_id,
             })
         );
 
@@ -572,13 +564,13 @@ mod tests {
     async fn explicit_details_and_successful_bodies_are_left_alone() {
         let router = Router::new()
             .route("/conflict", get(|| async {
-                let mut response = problem(StatusCode::CONFLICT, "conflict");
+                let mut response = problem(StatusCode::CONFLICT, "resource.conflict");
                 *response.body_mut() = Body::from(json!({
-                    "type": "about:blank", "title": "Conflict", "status": 409, "code": "conflict", "detail": "名称已被占用",
+                    "type": "about:blank", "title": "Conflict", "status": 409, "code": "resource.conflict", "detail": "名称已被占用",
                 }).to_string());
                 response
             }))
-            .route("/private", get(|| async { problem(StatusCode::UNAUTHORIZED, "unauthorized") }))
+            .route("/private", get(|| async { problem(StatusCode::UNAUTHORIZED, "auth.required") }))
             .route("/locale", get(|Extension(Locale(locale)): Extension<Locale>| async move {
                 Json(json!({ "locale": locale })).into_response()
             }));

@@ -1,4 +1,4 @@
-use std::{env, error::Error, io};
+use std::io;
 
 use mongodb::{
     Client, Collection, Database,
@@ -6,14 +6,17 @@ use mongodb::{
     options::Collation,
 };
 
+use crate::settings::Settings;
+
 /// Connect to the configured MongoDB database and verify the connection with a ping.
 ///
 /// # Errors
 ///
 /// Returns an error when the connection settings are invalid or the ping fails.
-pub async fn connect() -> Result<Database, Box<dyn Error>> {
-    let url = env::var("BIFANG_DATABASE_URL")
-        .ok()
+pub async fn connect(settings: &Settings) -> anyhow::Result<Database> {
+    let url = settings
+        .database_url
+        .clone()
         .filter(|url| url.starts_with("mongodb://") || url.starts_with("mongodb+srv://"))
         .ok_or_else(|| {
             io::Error::new(
@@ -21,8 +24,9 @@ pub async fn connect() -> Result<Database, Box<dyn Error>> {
                 "set BIFANG_DATABASE_URL to a mongodb:// or mongodb+srv:// connection URL",
             )
         })?;
-    let name = env::var("BIFANG_MONGODB_DATABASE")
-        .ok()
+    let name = settings
+        .mongodb_database
+        .clone()
         .filter(|name| {
             !name.is_empty()
                 && name.len() < 64

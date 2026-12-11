@@ -15,14 +15,20 @@ use axum::{
     routing::{get, post, put},
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use sea_orm::sea_query::{Expr, ExprTrait, Query};
+use sea_orm::{
+    ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, DatabaseConnection,
+    DatabaseTransaction, EntityTrait, QueryFilter, QuerySelect,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Executor, Sqlite, SqlitePool, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
-    ApiError, ApiJson, AppState, created, no_content, ok, team,
+    ApiError, ApiJson, AppState, begin_immediate, created,
+    entity::{account_sessions, accounts},
+    no_content, ok, team, unix_now,
     verification::{Purpose, consume, normalize_email},
 };
 
@@ -187,6 +193,7 @@ struct Claims {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct TokenPair {
     access_token: String,
     refresh_token: String,
@@ -194,7 +201,8 @@ struct TokenPair {
     expires_in: u64,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Account {
     id: String,
     username: String,
@@ -207,22 +215,39 @@ struct Account {
     updated_time: i64,
 }
 
-async fn load_account<'db>(
-    db: impl sqlx::Executor<'db, Database = Sqlite>,
-    id: &str,
-) -> Result<Account, ApiError> {
-    sqlx::query_as(
-        "SELECT id, username, email, display_name, enabled AS status, last_login_at,
-                created_at AS created_time, updated_at AS updated_time
-         FROM accounts WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(db)
-    .await?
-    .ok_or(ApiError::NotFound)
+impl From<accounts::Model> for Account {
+    fn from(account: accounts::Model) -> Self {
+        Self {
+            id: account.id,
+            username: account.username,
+            email: account.email,
+            display_name: account.display_name,
+            status: i64::from(account.enabled),
+            last_login_at: account.last_login_at,
+            created_time: account.created_at,
+            updated_time: account.updated_at,
+        }
+    }
+}
+
+async fn load_account(db: &impl ConnectionTrait, id: &str) -> Result<Account, ApiError> {
+    accounts::Entity::find_by_id(id)
+        .one(db)
+        .await?
+        .map(Account::from)
+        .ok_or(ApiError::NotFound)
+}
+
+/// Matches an enabled account whose credential version is still current.
+fn current_account(id: &str, version: i64) -> Condition {
+    Condition::all()
+        .add(accounts::Column::Id.eq(id))
+        .add(accounts::Column::Enabled.eq(true))
+        .add(accounts::Column::TokenVersion.eq(version))
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Register {
     email: String,
     password: String,
@@ -239,17 +264,20 @@ struct Login {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Refresh {
     refresh_token: String,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ChangePassword {
     old_password: String,
     new_password: String,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ResetPassword {
     target: String,
     target_type: String,
@@ -306,21 +334,20 @@ async fn register(
         return Err(ApiError::BadRequest);
     }
     let password_hash = hash_password(request.password).await?;
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    tx = verify_code(tx, &state, &email, Purpose::Register, &request.code).await?;
-    sqlx::query(
-        "INSERT INTO accounts (id, username, email, display_name, password_hash)
-         VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(username)
-    .bind(email)
-    .bind(display_name)
-    .bind(password_hash)
-    .execute(&mut *tx)
+    let tx = begin_immediate(&state.db).await?;
+    let tx = verify_code(tx, &state, &email, Purpose::Register, &request.code).await?;
+    accounts::Entity::insert(accounts::ActiveModel {
+        id: Set(id.clone()),
+        username: Set(username.to_owned()),
+        email: Set(email),
+        display_name: Set(display_name.to_owned()),
+        password_hash: Set(password_hash),
+        ..Default::default()
+    })
+    .exec_without_returning(&tx)
     .await?;
-    team::create_personal_team(&mut tx, &id, display_name).await?;
-    let account = load_account(&mut *tx, &id).await?;
+    team::create_personal_team(&tx, &id, display_name).await?;
+    let account = load_account(&tx, &id).await?;
     tx.commit().await?;
     Ok(created(account))
 }
@@ -341,48 +368,53 @@ async fn login(
         }
         None
     };
-    let account = sqlx::query_as::<_, (String, String, i64)>(
-        "SELECT id, password_hash, token_version FROM accounts
-         WHERE enabled = 1 AND (username = ? OR email = ?)",
-    )
-    .bind(identity)
-    .bind(email)
-    .fetch_optional(&state.db)
-    .await?;
-    let password_hash = account.as_ref().map(|(_, hash, _)| hash.clone());
+    let mut identity_match = Condition::any().add(accounts::Column::Username.eq(identity));
+    if let Some(email) = email {
+        identity_match = identity_match.add(accounts::Column::Email.eq(email));
+    }
+    let account = accounts::Entity::find()
+        .filter(accounts::Column::Enabled.eq(true))
+        .filter(identity_match)
+        .one(&state.db)
+        .await?;
+    let password_hash = account
+        .as_ref()
+        .map(|account| account.password_hash.clone());
     if !verify_password(request.password, password_hash).await? {
         return Err(ApiError::Unauthorized);
     }
-    let (id, _, version) = account.ok_or(ApiError::Unauthorized)?;
+    let accounts::Model {
+        id,
+        token_version: version,
+        ..
+    } = account.ok_or(ApiError::Unauthorized)?;
     let session = Uuid::new_v4().to_string();
     let refresh_id = Uuid::new_v4().to_string();
     let (pair, expires_at) = state.jwt.issue(&id, version, &session, &refresh_id)?;
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let result = sqlx::query(
-        "UPDATE accounts SET last_login_at = unixepoch(), updated_at = unixepoch()
-         WHERE id = ? AND enabled = 1 AND token_version = ?",
-    )
-    .bind(&id)
-    .bind(version)
-    .execute(&mut *tx)
-    .await?;
-    if result.rows_affected() != 1 {
+    let tx = begin_immediate(&state.db).await?;
+    let result = accounts::Entity::update_many()
+        .col_expr(accounts::Column::LastLoginAt, unix_now())
+        .col_expr(accounts::Column::UpdatedAt, unix_now())
+        .filter(current_account(&id, version))
+        .exec(&tx)
+        .await?;
+    if result.rows_affected != 1 {
         return Err(ApiError::Unauthorized);
     }
-    sqlx::query("DELETE FROM account_sessions WHERE account_id = ? AND expires_at <= unixepoch()")
-        .bind(&id)
-        .execute(&mut *tx)
+    account_sessions::Entity::delete_many()
+        .filter(account_sessions::Column::AccountId.eq(id.as_str()))
+        .filter(Expr::col(account_sessions::Column::ExpiresAt).lte(unix_now()))
+        .exec(&tx)
         .await?;
-    sqlx::query(
-        "INSERT INTO account_sessions (id, account_id, refresh_id, expires_at) VALUES (?, ?, ?, ?)",
-    )
-    .bind(session)
-    .bind(&id)
-    .bind(refresh_id)
-    .bind(expires_at)
-    .execute(&mut *tx)
+    account_sessions::Entity::insert(account_sessions::ActiveModel {
+        id: Set(session),
+        account_id: Set(id.clone()),
+        refresh_id: Set(refresh_id),
+        expires_at: Set(expires_at),
+    })
+    .exec_without_returning(&tx)
     .await?;
-    let account = load_account(&mut *tx, &id).await?;
+    let account = load_account(&tx, &id).await?;
     tx.commit().await?;
     Ok(ok(json!({"token": pair, "account": account})))
 }
@@ -398,25 +430,32 @@ async fn refresh(
     let (pair, expires_at) = state
         .jwt
         .issue(&claims.sub, claims.ver, &claims.sid, &refresh_id)?;
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let result = sqlx::query(
-        "UPDATE account_sessions SET refresh_id = ?, expires_at = ?
-         WHERE id = ? AND account_id = ? AND refresh_id = ? AND expires_at > unixepoch()
-           AND EXISTS (SELECT 1 FROM accounts
-                       WHERE id = account_sessions.account_id AND enabled = 1 AND token_version = ?)",
-    )
-    .bind(refresh_id)
-    .bind(expires_at)
-    .bind(&claims.sid)
-    .bind(&claims.sub)
-    .bind(&claims.jti)
-    .bind(claims.ver)
-    .execute(&mut *tx)
-    .await?;
-    if result.rows_affected() != 1 {
+    let tx = begin_immediate(&state.db).await?;
+    let result = account_sessions::Entity::update_many()
+        .col_expr(account_sessions::Column::RefreshId, Expr::value(refresh_id))
+        .col_expr(account_sessions::Column::ExpiresAt, Expr::value(expires_at))
+        .filter(account_sessions::Column::Id.eq(claims.sid.as_str()))
+        .filter(account_sessions::Column::AccountId.eq(claims.sub.as_str()))
+        .filter(account_sessions::Column::RefreshId.eq(claims.jti.as_str()))
+        .filter(Expr::col(account_sessions::Column::ExpiresAt).gt(unix_now()))
+        .filter(Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(accounts::Entity)
+                .and_where(Expr::col((accounts::Entity, accounts::Column::Id)).equals((
+                    account_sessions::Entity,
+                    account_sessions::Column::AccountId,
+                )))
+                .and_where(accounts::Column::Enabled.eq(true))
+                .and_where(accounts::Column::TokenVersion.eq(claims.ver))
+                .to_owned(),
+        ))
+        .exec(&tx)
+        .await?;
+    if result.rows_affected != 1 {
         return Err(ApiError::Unauthorized);
     }
-    let account = load_account(&mut *tx, &claims.sub).await?;
+    let account = load_account(&tx, &claims.sub).await?;
     tx.commit().await?;
     Ok(ok(json!({"token": pair, "account": account})))
 }
@@ -428,23 +467,34 @@ impl Session {
         &self.0.sub
     }
 
-    pub(crate) async fn revalidate<'executor>(
-        &self,
-        database: impl Executor<'executor, Database = Sqlite>,
-    ) -> Result<(), ApiError> {
+    pub(crate) async fn revalidate(&self, database: &impl ConnectionTrait) -> Result<(), ApiError> {
         let expires_at = i64::try_from(self.0.exp).map_err(|_| ApiError::Unauthorized)?;
-        let valid = sqlx::query_scalar::<_, i64>(
-            "SELECT 1 FROM accounts JOIN account_sessions ON account_sessions.account_id = accounts.id
-             WHERE accounts.id = ? AND accounts.enabled = 1 AND accounts.token_version = ?
-               AND account_sessions.id = ? AND account_sessions.expires_at > unixepoch()
-               AND ? > unixepoch()",
-        )
-        .bind(&self.0.sub)
-        .bind(self.0.ver)
-        .bind(&self.0.sid)
-        .bind(expires_at)
-        .fetch_optional(database)
-        .await?;
+        let valid = database
+            .query_one(
+                &Query::select()
+                    .expr(Expr::val(1))
+                    .from(accounts::Entity)
+                    .inner_join(
+                        account_sessions::Entity,
+                        Expr::col((
+                            account_sessions::Entity,
+                            account_sessions::Column::AccountId,
+                        ))
+                        .equals((accounts::Entity, accounts::Column::Id)),
+                    )
+                    .cond_where(current_account(&self.0.sub, self.0.ver))
+                    .and_where(account_sessions::Column::Id.eq(self.0.sid.as_str()))
+                    .and_where(
+                        Expr::col((
+                            account_sessions::Entity,
+                            account_sessions::Column::ExpiresAt,
+                        ))
+                        .gt(unix_now()),
+                    )
+                    .and_where(Expr::val(expires_at).gt(unix_now()))
+                    .to_owned(),
+            )
+            .await?;
         valid.map(|_| ()).ok_or(ApiError::Unauthorized)
     }
 }
@@ -458,7 +508,7 @@ impl FromRequestParts<AppState> for Session {
 }
 
 async fn session(
-    db: &SqlitePool,
+    db: &DatabaseConnection,
     jwt: &JwtSettings,
     headers: &HeaderMap,
 ) -> Result<Session, ApiError> {
@@ -483,7 +533,7 @@ async fn session(
 /// A missing or invalid bearer credential, disabled account, or inactive session returns
 /// an unauthorized error. Database errors are handled by the reference API.
 pub async fn authenticate_request(
-    db: &SqlitePool,
+    db: &DatabaseConnection,
     jwt: &JwtSettings,
     headers: &HeaderMap,
 ) -> Result<AuthenticatedAccount, ApiError> {
@@ -502,19 +552,20 @@ async fn logout(
     State(state): State<AppState>,
     Session(claims): Session,
 ) -> Result<Response, ApiError> {
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let result = sqlx::query(
-        "UPDATE accounts SET token_version = token_version + 1, updated_at = unixepoch()
-         WHERE id = ? AND enabled = 1 AND token_version = ?",
-    )
-    .bind(&claims.sub)
-    .bind(claims.ver)
-    .execute(&mut *tx)
-    .await?;
-    if result.rows_affected() != 1 {
+    let tx = begin_immediate(&state.db).await?;
+    let result = accounts::Entity::update_many()
+        .col_expr(
+            accounts::Column::TokenVersion,
+            Expr::col(accounts::Column::TokenVersion).add(1),
+        )
+        .col_expr(accounts::Column::UpdatedAt, unix_now())
+        .filter(current_account(&claims.sub, claims.ver))
+        .exec(&tx)
+        .await?;
+    if result.rows_affected != 1 {
         return Err(ApiError::Unauthorized);
     }
-    clear_sessions(&mut tx, &claims.sub).await?;
+    clear_sessions(&tx, &claims.sub).await?;
     tx.commit().await?;
     Ok(no_content())
 }
@@ -524,32 +575,27 @@ async fn change_password(
     Session(claims): Session,
     ApiJson(request): ApiJson<ChangePassword>,
 ) -> Result<Response, ApiError> {
-    let password_hash = sqlx::query_scalar::<_, String>(
-        "SELECT password_hash FROM accounts WHERE id = ? AND enabled = 1 AND token_version = ?",
-    )
-    .bind(&claims.sub)
-    .bind(claims.ver)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(ApiError::Unauthorized)?;
+    let password_hash = accounts::Entity::find()
+        .select_only()
+        .column(accounts::Column::PasswordHash)
+        .filter(current_account(&claims.sub, claims.ver))
+        .into_tuple::<String>()
+        .one(&state.db)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
     if !verify_password(request.old_password, Some(password_hash)).await? {
         return Err(ApiError::BadRequest);
     }
     let next = hash_password(request.new_password).await?;
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let result = sqlx::query(
-        "UPDATE accounts SET password_hash = ?, token_version = token_version + 1, updated_at = unixepoch()
-         WHERE id = ? AND enabled = 1 AND token_version = ?",
-    )
-    .bind(next)
-    .bind(&claims.sub)
-    .bind(claims.ver)
-    .execute(&mut *tx)
-    .await?;
-    if result.rows_affected() != 1 {
+    let tx = begin_immediate(&state.db).await?;
+    let result = replace_password(next)
+        .filter(current_account(&claims.sub, claims.ver))
+        .exec(&tx)
+        .await?;
+    if result.rows_affected != 1 {
         return Err(ApiError::Unauthorized);
     }
-    clear_sessions(&mut tx, &claims.sub).await?;
+    clear_sessions(&tx, &claims.sub).await?;
     tx.commit().await?;
     Ok(no_content())
 }
@@ -563,30 +609,41 @@ async fn reset_password(
     }
     let email = normalize_email(&request.target)?;
     let next = hash_password(request.new_password).await?;
-    let tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let mut tx = verify_code(tx, &state, &email, Purpose::ResetPassword, &request.code).await?;
-    let id = sqlx::query_scalar::<_, String>(
-        "UPDATE accounts SET password_hash = ?, token_version = token_version + 1, updated_at = unixepoch()
-         WHERE email = ? AND enabled = 1 RETURNING id",
-    )
-    .bind(next)
-    .bind(email)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ApiError::BadRequest)?;
-    clear_sessions(&mut tx, &id).await?;
+    let tx = begin_immediate(&state.db).await?;
+    let tx = verify_code(tx, &state, &email, Purpose::ResetPassword, &request.code).await?;
+    let id = replace_password(next)
+        .filter(accounts::Column::Email.eq(email))
+        .filter(accounts::Column::Enabled.eq(true))
+        .exec_with_returning(&tx)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(ApiError::BadRequest)?
+        .id;
+    clear_sessions(&tx, &id).await?;
     tx.commit().await?;
     Ok(no_content())
 }
 
+/// Stores a new password hash and revokes every token issued for the old credential.
+fn replace_password(password_hash: String) -> sea_orm::UpdateMany<accounts::Entity> {
+    accounts::Entity::update_many()
+        .col_expr(accounts::Column::PasswordHash, Expr::value(password_hash))
+        .col_expr(
+            accounts::Column::TokenVersion,
+            Expr::col(accounts::Column::TokenVersion).add(1),
+        )
+        .col_expr(accounts::Column::UpdatedAt, unix_now())
+}
+
 async fn verify_code(
-    mut tx: Transaction<'static, Sqlite>,
+    tx: DatabaseTransaction,
     state: &AppState,
     email: &str,
     purpose: Purpose,
     code: &str,
-) -> Result<Transaction<'static, Sqlite>, ApiError> {
-    match consume(&mut tx, &state.verification_key, email, purpose, code).await {
+) -> Result<DatabaseTransaction, ApiError> {
+    match consume(&tx, &state.verification_key, email, purpose, code).await {
         Ok(()) => Ok(tx),
         Err(error @ (ApiError::BadRequest | ApiError::TooManyRequests)) => {
             // Keep the failed attempt without committing any account changes.
@@ -597,13 +654,10 @@ async fn verify_code(
     }
 }
 
-async fn clear_sessions(
-    tx: &mut Transaction<'_, Sqlite>,
-    account_id: &str,
-) -> Result<(), ApiError> {
-    sqlx::query("DELETE FROM account_sessions WHERE account_id = ?")
-        .bind(account_id)
-        .execute(&mut **tx)
+async fn clear_sessions(tx: &DatabaseTransaction, account_id: &str) -> Result<(), ApiError> {
+    account_sessions::Entity::delete_many()
+        .filter(account_sessions::Column::AccountId.eq(account_id))
+        .exec(tx)
         .await?;
     Ok(())
 }
@@ -656,7 +710,7 @@ mod tests {
     use crate::verification::{Delivery, DeliveryError, DeliveryFuture};
     use axum::body::Body;
     use axum::http::{HeaderValue, Request, StatusCode, header};
-    use sqlx::sqlite::SqlitePoolOptions;
+    use sea_orm::{ConnectOptions, Database};
     use tower::ServiceExt;
 
     struct DisabledDelivery;
@@ -665,6 +719,14 @@ mod tests {
         fn send<'a>(&'a self, _: &'a str, _: &'a str) -> DeliveryFuture<'a> {
             Box::pin(async { Err(DeliveryError::Unavailable) })
         }
+    }
+
+    async fn memory_database() -> DatabaseConnection {
+        let mut options = ConnectOptions::new("sqlite::memory:");
+        options.max_connections(1).sqlx_logging(false);
+        Database::connect(options)
+            .await
+            .expect("open isolated SQLite")
     }
 
     async fn json_body(response: Response) -> serde_json::Value {
@@ -685,9 +747,7 @@ mod tests {
 
     #[tokio::test]
     async fn protected_writes_authenticate_before_reading_json() {
-        let db = SqlitePoolOptions::new()
-            .connect_lazy("sqlite::memory:")
-            .unwrap();
+        let db = memory_database().await;
         let jwt = JwtSettings::new([29; 32], "reference-account", 60, 600).unwrap();
         let router = crate::router(db, jwt, [7; 32], Arc::new(DisabledDelivery)).unwrap();
 
@@ -720,19 +780,18 @@ mod tests {
 
     #[tokio::test]
     async fn one_refresh_wins_and_logout_revokes_every_device() {
-        let db = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
+        let db = memory_database().await;
         crate::migrate(&db).await.unwrap();
         let password = "only-for-this-test";
-        sqlx::query(
-            "INSERT INTO accounts (id, username, email, display_name, password_hash)
-             VALUES ('account', 'demo', 'demo@example.com', 'Demo', ?)",
-        )
-        .bind(hash_password(password.to_owned()).await.unwrap())
-        .execute(&db)
+        accounts::Entity::insert(accounts::ActiveModel {
+            id: Set("account".to_owned()),
+            username: Set("demo".to_owned()),
+            email: Set("demo@example.com".to_owned()),
+            display_name: Set("Demo".to_owned()),
+            password_hash: Set(hash_password(password.to_owned()).await.unwrap()),
+            ..Default::default()
+        })
+        .exec_without_returning(&db)
         .await
         .unwrap();
         let state = AppState {
@@ -764,9 +823,9 @@ mod tests {
             .unwrap(),
         )
         .await;
-        let original_refresh = first_device["token"]["refresh_token"].as_str().unwrap();
-        let access = bearer(first_device["token"]["access_token"].as_str().unwrap());
-        let second_access = bearer(second_device["token"]["access_token"].as_str().unwrap());
+        let original_refresh = first_device["token"]["refreshToken"].as_str().unwrap();
+        let access = bearer(first_device["token"]["accessToken"].as_str().unwrap());
+        let second_access = bearer(second_device["token"]["accessToken"].as_str().unwrap());
         let refresh_on_device = |refresh_token: &str| {
             refresh(
                 State(state.clone()),
@@ -785,7 +844,7 @@ mod tests {
             }
             _ => panic!("expected exactly one accepting refresh"),
         };
-        let rotated_refresh = new_pair["token"]["refresh_token"].as_str().unwrap();
+        let rotated_refresh = new_pair["token"]["refreshToken"].as_str().unwrap();
         let caller = authenticate_request(&state.db, &state.jwt, &second_access)
             .await
             .unwrap();
@@ -804,9 +863,9 @@ mod tests {
             refresh_on_device(rotated_refresh).await,
             Err(ApiError::Unauthorized)
         ));
-        let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let tx = begin_immediate(&state.db).await.unwrap();
         assert_eq!(
-            pending_write.revalidate(&mut *tx).await,
+            pending_write.revalidate(&tx).await,
             Err(ApiError::Unauthorized)
         );
     }

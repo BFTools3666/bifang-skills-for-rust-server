@@ -12,8 +12,9 @@ const sqliteFiles = [
   'server/src/sqlite.rs', 'server/src/sqlite/migration.rs',
 ];
 const baseDependencies = new Set([
-  'axum', 'rust-embed', 'scalar_api_reference', 'serde_json', 'tokio',
-  'tower', 'tower-http', 'tracing', 'tracing-subscriber', 'uuid',
+  'anyhow', 'axum', 'config', 'rust-embed', 'scalar_api_reference', 'serde', 'serde_json',
+  'tokio', 'tower', 'tower-http', 'tracing', 'tracing-subscriber',
+  'utoipa', 'utoipa-axum', 'uuid',
 ]);
 const featureDependencies = {
   graphql: ['async-graphql', 'async-graphql-axum'],
@@ -24,8 +25,8 @@ const featureDependencies = {
   postgres: ['sea-orm', 'sea-orm-migration', 'rustls'],
   mysql: ['sea-orm', 'sea-orm-migration', 'rustls'],
   mongo: ['mongodb', 'rustls'],
-  'cache-memory': [],
-  'cache-redis': ['redis', 'rustls'],
+  'cache-memory': ['thiserror'],
+  'cache-redis': ['redis', 'thiserror', 'rustls'],
   'mq-rabbitmq': ['lapin', 'futures-util', 'rustls'],
   'mq-kafka': ['rdkafka'],
   'mq-nats': ['async-nats', 'futures-util', 'rustls'],
@@ -41,6 +42,7 @@ const featureDependencies = {
 };
 const baseSources = [
   'server/src/main.rs', 'server/src/lib.rs', 'server/src/http_baseline.rs', 'server/src/rest.rs',
+  'server/src/settings.rs',
   'server/src/locales/zh-CN.json', 'server/src/locales/en-US.json',
 ];
 const featureSources = {
@@ -193,7 +195,7 @@ export function initialize({ root, identity, options, backendClients = [] }) {
       source = source.replace(corsDefault, 'const DEFAULT_DEV_CORS_ORIGINS: &str = ' + JSON.stringify(devCors) + ';');
     }
     if (serverDatabase === 'sqlite' && file === 'server/src/main.rs') {
-      const startup = 'async fn configure_infrastructure(router: Router) -> Result<Router, Box<dyn Error>> {';
+      const startup = 'async fn configure_infrastructure(router: Router, settings: &Settings) -> anyhow::Result<Router> {';
       if (!source.includes(startup)) throw new Error('Rust Server 模板缺少数据库启动入口');
       const modules = 'mod http_baseline;';
       if (!source.includes(modules)) throw new Error('Rust Server 模板缺少模块入口');

@@ -7,14 +7,20 @@ edition = "2024"
 rust-version = "1.100.0"
 
 [workspace.dependencies]
+anyhow = "1.0.105"
 async-graphql = { version = "=7.2.1", default-features = false }
 async-graphql-axum = "=7.2.1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+config = { version = "0.15.27", default-features = false }
 # Keep Scalar's assets inside the executable even in development builds.
 rust-embed = { version = "8.14.0", features = ["debug-embed"] }
 scalar_api_reference = "0.2.36"
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
+thiserror = "2.0.21"
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt"] }
+utoipa = "6.0.0"
+utoipa-axum = "0.3.0"
 tokio-stream = { version = "0.1.19", features = ["sync", "time"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 async-nats = { version = "0.53.0", default-features = false, features = ["jetstream", "aws-lc-rs"] }

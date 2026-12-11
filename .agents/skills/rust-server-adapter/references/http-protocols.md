@@ -19,7 +19,7 @@
 
 ## Scalar 和 OpenAPI
 
-- `/docs` 提供 Scalar 页面，`/openapi.json` 提供 HTTP 合同。按服务已声明的 OpenAPI 版本维护实际 method、path、认证、参数、状态码和响应结构。SSE 描述 `text/event-stream`；WebSocket 消息格式、关闭码与重连由项目的协议合同单独描述。
+- `/docs` 提供 Scalar 页面，`/openapi.json` 提供 HTTP 合同。新项目的合同由 `utoipa` 从处理函数注解和 `ToSchema` 类型生成，路由经 `utoipa-axum` 的 `OpenApiRouter` 注册，避免手写合同与实际路由分叉。按服务已声明的 OpenAPI 版本维护实际 method、path、认证、参数、状态码和响应结构。SSE 描述 `text/event-stream`；WebSocket 消息格式、关闭码与重连由项目的协议合同单独描述。
 - 启动实际服务验证页面及随包脚本可加载、合同可解析、已启用路径可见、关闭的可选入口缺席。用浏览器验证许可的「试用」操作，已有服务沿用约定的文档访问控制。 [Scalar 的 Axum 接入](https://scalar.com/products/api-references/integrations/rust/axum) · [OpenAPI 规范](https://spec.openapis.org/oas/latest.html)
 
 ## API 契约与客户端兼容

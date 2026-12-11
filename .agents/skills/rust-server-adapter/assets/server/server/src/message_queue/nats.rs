@@ -11,6 +11,7 @@ use futures_util::StreamExt;
 use tokio::sync::{Mutex, watch};
 
 use super::{BrokerResult, IO_TIMEOUT, Message, io_request, message, required, stopped};
+use crate::settings::Settings;
 
 pub(super) struct Client {
     connection: async_nats::Client,
@@ -22,9 +23,13 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub(super) async fn connect(address: String, subject: String) -> BrokerResult<Self> {
-        let stream = required("BIFANG_MQ_STREAM")?;
-        let durable = required("BIFANG_MQ_GROUP")?;
+    pub(super) async fn connect(
+        address: String,
+        subject: String,
+        settings: &Settings,
+    ) -> BrokerResult<Self> {
+        let stream = required("BIFANG_MQ_STREAM", settings.mq_stream.as_deref())?;
+        let durable = required("BIFANG_MQ_GROUP", settings.mq_group.as_deref())?;
         let connection = io_request(
             "NATS connection failed",
             ConnectOptions::new()

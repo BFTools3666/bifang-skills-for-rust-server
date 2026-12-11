@@ -1,6 +1,6 @@
 //! Scoped object storage for application services.
 
-use std::{env, error::Error, io};
+use std::io;
 
 use axum::body::Bytes;
 #[cfg(any(
@@ -11,6 +11,8 @@ use axum::body::Bytes;
 use axum::http::Uri;
 use futures_util::TryStreamExt;
 use opendal::Operator;
+
+use crate::settings::Settings;
 #[cfg(feature = "storage-local")]
 use std::{
     fs,
@@ -42,18 +44,24 @@ pub struct ObjectStorage {
 }
 
 impl ObjectStorage {
-    /// Builds the selected provider client using explicit environment configuration.
+    /// Builds the selected provider client from the deployment settings.
     ///
     /// # Errors
     ///
     /// Returns an error if the provider is disabled or the required deployment
     /// settings are missing or invalid. This does not probe the remote bucket.
-    pub fn from_env() -> Result<Self, Box<dyn Error>> {
-        let requested = optional_setting("BIFANG_STORAGE_PROVIDER")?;
+    pub fn from_settings(settings: &Settings) -> anyhow::Result<Self> {
+        let requested = optional_setting(
+            "BIFANG_STORAGE_PROVIDER",
+            settings.storage_provider.as_deref(),
+        )?;
         let provider = select_provider(requested.as_deref())?;
         #[cfg(feature = "storage-local")]
         if provider == "local" {
-            let directory = optional_setting("BIFANG_STORAGE_LOCAL_DIR")?;
+            let directory = optional_setting(
+                "BIFANG_STORAGE_LOCAL_DIR",
+                settings.storage_local_dir.as_deref(),
+            )?;
             return Self::from_local_directory(directory.as_deref().unwrap_or("data/storage"));
         }
         #[cfg(any(
@@ -62,7 +70,7 @@ impl ObjectStorage {
             feature = "storage-cos"
         ))]
         {
-            Self::from_cloud_env(provider)
+            Self::from_cloud_settings(provider, settings)
         }
         #[cfg(not(any(
             feature = "storage-s3",
@@ -75,7 +83,7 @@ impl ObjectStorage {
     }
 
     #[cfg(feature = "storage-local")]
-    fn from_local_directory(directory: &str) -> Result<Self, Box<dyn Error>> {
+    fn from_local_directory(directory: &str) -> anyhow::Result<Self> {
         fs::create_dir_all(directory)?;
         let root = fs::canonicalize(directory)?;
         // Keep staged writes on the same filesystem as their destination.
@@ -101,13 +109,25 @@ impl ObjectStorage {
         feature = "storage-aliyun",
         feature = "storage-cos"
     ))]
-    fn from_cloud_env(provider: &str) -> Result<Self, Box<dyn Error>> {
-        let endpoint = required_setting("BIFANG_STORAGE_ENDPOINT")?;
+    fn from_cloud_settings(provider: &str, settings: &Settings) -> anyhow::Result<Self> {
+        let endpoint = required_setting(
+            "BIFANG_STORAGE_ENDPOINT",
+            settings.storage_endpoint.as_deref(),
+        )?;
         validate_endpoint(provider, &endpoint)?;
-        let bucket = required_setting("BIFANG_STORAGE_BUCKET")?;
-        let key_id = required_setting("BIFANG_STORAGE_ACCESS_KEY_ID")?;
-        let key_secret = required_setting("BIFANG_STORAGE_ACCESS_KEY_SECRET")?;
-        let token = optional_setting("BIFANG_STORAGE_SECURITY_TOKEN")?;
+        let bucket = required_setting("BIFANG_STORAGE_BUCKET", settings.storage_bucket.as_deref())?;
+        let key_id = required_setting(
+            "BIFANG_STORAGE_ACCESS_KEY_ID",
+            settings.storage_access_key_id.as_deref(),
+        )?;
+        let key_secret = required_setting(
+            "BIFANG_STORAGE_ACCESS_KEY_SECRET",
+            settings.storage_access_key_secret.as_deref(),
+        )?;
+        let token = optional_setting(
+            "BIFANG_STORAGE_SECURITY_TOKEN",
+            settings.storage_security_token.as_deref(),
+        )?;
 
         // The facade's automatic registration feature is off. Install its HTTP
         // transport before any provider attempts a request.
@@ -115,7 +135,8 @@ impl ObjectStorage {
         let operator = match provider {
             #[cfg(feature = "storage-s3")]
             "s3" => {
-                let region = optional_setting("BIFANG_STORAGE_REGION")?;
+                let region =
+                    optional_setting("BIFANG_STORAGE_REGION", settings.storage_region.as_deref())?;
                 let mut builder = opendal::services::S3::default()
                     .endpoint(&endpoint)
                     .bucket(&bucket)
@@ -234,13 +255,13 @@ fn select_provider(requested: Option<&str>) -> io::Result<&str> {
     }
 }
 
-fn optional_setting(name: &str) -> io::Result<Option<String>> {
-    match env::var(name) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        _ => Err(io::Error::new(
+fn optional_setting(name: &str, value: Option<&str>) -> io::Result<Option<String>> {
+    match value {
+        Some(value) if !value.trim().is_empty() => Ok(Some(value.to_owned())),
+        None => Ok(None),
+        Some(_) => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("{name} must be nonempty UTF-8"),
+            format!("{name} must be nonempty"),
         )),
     }
 }
@@ -250,8 +271,8 @@ fn optional_setting(name: &str) -> io::Result<Option<String>> {
     feature = "storage-aliyun",
     feature = "storage-cos"
 ))]
-fn required_setting(name: &str) -> io::Result<String> {
-    optional_setting(name)?
+fn required_setting(name: &str, value: Option<&str>) -> io::Result<String> {
+    optional_setting(name, value)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{name} is required")))
 }
 
@@ -420,7 +441,7 @@ mod tests {
         }
 
         let fixture =
-            Fixture(env::temp_dir().join(format!("bifang-storage-{}", uuid::Uuid::new_v4())));
+            Fixture(std::env::temp_dir().join(format!("bifang-storage-{}", uuid::Uuid::new_v4())));
         let directory = fixture.0.join("objects");
         let directory = directory.to_str().expect("UTF-8 test directory");
         let storage = ObjectStorage::from_local_directory(directory).expect("create local storage");

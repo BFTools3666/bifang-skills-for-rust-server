@@ -1,11 +1,9 @@
-use std::error::Error;
-
 use sea_orm::{ConnectOptions, Database, DatabaseConnection};
 use sea_orm_migration::MigratorTrait;
 
 mod migration;
 
-pub(crate) async fn connect() -> Result<DatabaseConnection, Box<dyn Error>> {
+pub(crate) async fn connect() -> anyhow::Result<DatabaseConnection> {
     std::fs::create_dir_all("data")?;
     let mut options = ConnectOptions::new("sqlite://data/app.sqlite3?mode=rwc");
     options.max_connections(1).sqlx_logging(false);

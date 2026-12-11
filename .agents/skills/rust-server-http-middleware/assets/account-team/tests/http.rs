@@ -5,10 +5,12 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
+use bifang_reference_account_team::entity::verification_codes;
 use bifang_reference_account_team::{Delivery, DeliveryFuture, JwtSettings, migrate, router};
+use sea_orm::{
+    ColumnTrait, ConnectOptions, Database, DatabaseConnection, EntityTrait, QueryFilter,
+};
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
-use sqlx::sqlite::SqlitePoolOptions;
 use tower::ServiceExt;
 
 const AUTH: &str = "/api/v1/auth";
@@ -36,10 +38,10 @@ impl Delivery for TestDelivery {
     }
 }
 
-async fn fixture() -> (Router, SqlitePool, Arc<TestDelivery>) {
-    let db = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
+async fn fixture() -> (Router, DatabaseConnection, Arc<TestDelivery>) {
+    let mut options = ConnectOptions::new("sqlite::memory:");
+    options.max_connections(1).sqlx_logging(false);
+    let db = Database::connect(options)
         .await
         .expect("open isolated SQLite");
     migrate(&db)
@@ -115,7 +117,7 @@ async fn send_code(app: &Router, email: &str, scene: &str) -> Value {
         Method::POST,
         &format!("{AUTH}/verification-code"),
         None,
-        json!({"target": email, "target_type": "email", "scene": scene}),
+        json!({"target": email, "targetType": "email", "scene": scene}),
         StatusCode::OK,
     )
     .await;
@@ -152,7 +154,7 @@ async fn login(app: &Router, email: &str, password: &str) -> Value {
 }
 
 fn access(token: &Value) -> &str {
-    token["access_token"].as_str().expect("access token string")
+    token["accessToken"].as_str().expect("access token string")
 }
 
 #[tokio::test]
@@ -175,7 +177,7 @@ async fn account_refresh_logout_and_reset_use_current_durable_state() {
     assert_eq!(profile["account"]["id"], account_id);
     assert!(profile["org"]["id"].is_string());
     let refresh_path = format!("{AUTH}/refresh");
-    let refresh = json!({"refresh_token": first["refresh_token"]});
+    let refresh = json!({"refreshToken": first["refreshToken"]});
     let refreshed = call(
         &app,
         Method::POST,
@@ -219,19 +221,28 @@ async fn account_refresh_logout_and_reset_use_current_durable_state() {
     let before_reset = login(&app, email, PASSWORD).await;
     let ready = send_code(&app, email, "reset_password").await;
     let unknown = send_code(&app, "missing@example.test", "reset_password").await;
-    for field in ["target", "mock", "scene", "expires_in", "resend_after"] {
+    for field in ["target", "mock", "scene", "expiresIn", "resendAfter"] {
         assert_eq!(ready[field], unknown[field]);
     }
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
-            let active: bool = sqlx::query_scalar("SELECT active_id IS NOT NULL FROM verification_codes WHERE target = ? AND purpose = 'reset_password'")
-                .bind(email).fetch_one(&db).await.expect("read code activation");
-            if active { break; }
+            let active = verification_codes::Entity::find()
+                .filter(verification_codes::Column::Target.eq(email))
+                .filter(verification_codes::Column::Purpose.eq("reset_password"))
+                .one(&db)
+                .await
+                .expect("read code activation")
+                .is_some_and(|code| code.active_id.is_some());
+            if active {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    }).await.expect("reset delivery activates the code");
+    })
+    .await
+    .expect("reset delivery activates the code");
     let reset_path = format!("{AUTH}/password/reset");
-    let reset = json!({"target":email,"target_type":"email","code":delivery.code(email),"new_password":"changed-password"});
+    let reset = json!({"target":email,"targetType":"email","code":delivery.code(email),"newPassword":"changed-password"});
     call(
         &app,
         Method::POST,
@@ -399,4 +410,82 @@ async fn team_membership_does_not_grant_permissions_and_role_revocation_takes_ef
         StatusCode::FORBIDDEN,
     )
     .await;
+
+    // A removed member can be invited again and rejoins with the same membership.
+    let find_member = |list: &Value| {
+        list["items"]
+            .as_array()
+            .expect("members list")
+            .iter()
+            .find(|item| item["accountId"] == member_id)
+            .cloned()
+    };
+    let before = call(
+        &app,
+        Method::GET,
+        &members,
+        owner_token,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let before = find_member(&before).expect("member before removal");
+    call(
+        &app,
+        Method::POST,
+        &format!("{TEAMS}/members/remove"),
+        owner_token,
+        json!({"organizationId":org,"memberId":before["id"],"version":before["version"]}),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let removed = call(
+        &app,
+        Method::GET,
+        &members,
+        owner_token,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert!(find_member(&removed).is_none());
+    let reopened = call(
+        &app,
+        Method::POST,
+        &format!("{TEAMS}/invitations"),
+        owner_token,
+        json!({"organizationId":org,"email":member}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(reopened["id"], invite["id"]);
+    assert_eq!(reopened["status"], "pending");
+    assert_eq!(
+        reopened["version"],
+        invite["version"].as_i64().expect("version") + 2
+    );
+    call(
+        &app,
+        Method::POST,
+        &format!("{TEAMS}/invitations/accept"),
+        member_token,
+        json!({"invitationId":reopened["id"],"version":reopened["version"]}),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let rejoined = call(
+        &app,
+        Method::GET,
+        &members,
+        owner_token,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let rejoined = find_member(&rejoined).expect("member after rejoining");
+    assert_eq!(rejoined["id"], before["id"]);
+    assert_eq!(
+        rejoined["version"],
+        before["version"].as_i64().expect("version") + 2
+    );
 }
