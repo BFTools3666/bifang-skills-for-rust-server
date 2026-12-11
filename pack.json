@@ -7,7 +7,7 @@
     {
       "id": "rust-server.adapter",
       "title": "Rust HTTP 服务项目适配器",
-      "keywords": ["Rust Server", "Axum", "Tokio", "后端服务", "REST API", "服务端", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送", "客户端兼容", "API 版本化", "健康探针", "就绪检查", "优雅停机", "模块化单体", "微服务", "服务发现", "网关", "服务身份", "功能开关", "灰度发布", "运行配置", "配置热更新", "生产密钥轮换", "批量 API", "批量查询"],
+      "keywords": ["Rust Server", "Rust 技术标准", "Rust 事实标准", "Rust Server 技术栈", "Axum", "Tokio", "Jiff", "后端服务", "REST API", "服务端", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送", "客户端兼容", "API 版本化", "健康探针", "就绪检查", "优雅停机", "模块化单体", "微服务", "服务发现", "网关", "服务身份", "功能开关", "灰度发布", "运行配置", "配置热更新", "生产密钥轮换", "批量 API", "批量查询"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-adapter/SKILL.md",
       "creationForm": "references/creation-form.json",

@@ -1,5 +1,5 @@
 [
-  { "file": "references/tokio-axum-ecosystem.md", "triggers": ["Tokio","Axum","Tower","tower-http","中间件选型","Rust 后端生态","依赖复用","不要重复造轮子"] },
+  { "file": "references/tokio-axum-ecosystem.md", "triggers": ["Rust 技术标准","Rust 事实标准","Rust Server 技术标准","Rust Server 技术栈","Tokio","Axum","Tower","tower-http","Jiff","中间件选型","Rust 后端生态","依赖复用","不要重复造轮子"] },
   { "file": "references/http-protocols.md", "triggers": ["接口兼容","老客户端","旧客户端","已有客户端","旧版客户端","旧版手机客户端","API 版本","OpenAPI","Scalar","WebSocket","SSE","断线重连","实时通知","任务进度","完成百分比"] },
   { "file": "references/service-lifecycle.md", "triggers": ["滚动重启","滚动发布","就绪检查","健康探针","优雅停机","摘流","替换实例","在途任务","任务收尾","滚动替换"] },
   { "file": "references/architecture-boundaries.md", "triggers": ["单体","微服务","拆服务","拆分服务","拆出服务","独立部署","独立扩容","分别上线","模块边界","数据归属","写入归属","数据责任方","modular monolith","microservices"] },

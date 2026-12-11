@@ -1,6 +1,6 @@
 [
   { "file": "references/request-resilience.md", "triggers": ["上游超时","超时预算","第三方调用","限流","重试","背压","响应丢失","结果未知","慢依赖","慢查询","连接池耗尽","连接池占满"] },
-  { "file": "references/authentication-and-authorization.md", "triggers": ["登录","资源授权","跨租户","团队权限","私有资源","权限撤销","访问权限","员工调离部门","移出团队","员工离职","登出","会话","改密码"] },
+  { "file": "references/authentication-and-authorization.md", "triggers": ["登录","访问令牌","认证令牌","Bearer Token","资源授权","跨租户","团队权限","私有资源","权限撤销","访问权限","员工调离部门","移出团队","员工离职","登出","会话","改密码"] },
   { "file": "references/account-and-team.md", "triggers": ["用户注册","邮箱注册","账号注册","账户注册","登录鉴权","用户鉴权","JWT","刷新令牌","密码重置","找回密码","团队角色","团队权限","团队邀请","成员角色","权限矩阵","RBAC"] },
   { "file": "references/traffic-protection.md", "triggers": ["熔断","降级","流量隔离","舱壁","慢请求拖累","下游不可用","流量突增","服务过载","供应商挂了","厂商挂了","物流接口挂了"] },
   { "file": "references/audit-and-notifications.md", "triggers": ["业务审计","审计记录","操作留痕","权限变更记录","审批记录","实时通知","站内通知","任务进度","进度推送","推送扇出","全员公告","给很多人发通知","慢订阅"] },

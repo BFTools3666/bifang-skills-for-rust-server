@@ -17,6 +17,6 @@ description: 创建、接入或维护毕方 Harness 的 Axum/Tokio HTTP 服务�
 
 配置来源、热更新和轮换按 [运行配置](references/runtime-configuration.md) 核对。合并多个资源查询或批量写入前明确请求限额、逐项授权和失败语义，按 [批量 API](references/batch-api.md) 验收。
 
-使用实际依赖树和项目工具链判断可启用的框架功能。优先采用 Tokio、Axum、Tower 及项目已声明的驱动处理通用机制。Axum handler 提取和校验请求、注入服务状态并映射响应，业务规则放在能脱离 HTTP 验证的用例中。 [生态组件与接线验收](references/tokio-axum-ecosystem.md)
+选型时先读 [Rust Server 技术标准](references/tokio-axum-ecosystem.md)。使用实际依赖树和项目工具链判断可启用的框架功能。Axum handler 提取和校验请求、注入服务状态并映射响应，业务规则放在能脱离 HTTP 验证的用例中。
 
 框架 API 参考 [Axum Router](https://docs.rs/axum/0.8.9/axum/struct.Router.html) 和 [Axum serve](https://docs.rs/axum/0.8.9/axum/serve/index.html)。

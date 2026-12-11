@@ -5,6 +5,8 @@ description: 在已有毕方 Rust Server 成员中启动或维护 Axum/Tokio 服
 
 # Rust Server 服务开发与接入
 
+技术选型和接线验收从 [Rust Server 技术标准](tokio-axum-ecosystem.md) 开始，结合成员的实际依赖、已启用的 Cargo feature 和对外合同实施。
+
 进入 `server/`，或进入项目已有二进制的 Cargo 成员。用 `cargo run` 启动，`cargo test` 验证服务。新项目默认在 `127.0.0.1:8080` 监听，可用 `BIFANG_LISTEN_ADDR` 指定 IP 和端口。设为 `127.0.0.1:0` 可监听空闲端口，实际地址写入标准错误的 `listening on` 启动日志。两个探针 `GET /healthz` 和 `GET /api/v1/system/health-check` 提供成功状态与 Cargo 包版本。
 
 从成员内的 `server/INFRASTRUCTURE.md` 和 `server/server.env.example` 核对基础设施设置。创建时填写的非敏感配置保存在示例文件。启动或部署时给服务进程配置所需环境变量，凭据由部署系统注入。 [基础设施与配置](infrastructure.md)
