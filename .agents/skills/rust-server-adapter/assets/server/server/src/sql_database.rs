@@ -1,15 +1,17 @@
-use std::{env, error::Error, io};
+use std::io;
 
 use sea_orm::{ConnectOptions, Database, DatabaseConnection};
 use sea_orm_migration::prelude::*;
+
+use crate::settings::Settings;
 
 /// Connect to the configured PostgreSQL or MySQL database and apply project migrations.
 ///
 /// # Errors
 ///
 /// Returns an error when the connection URL, database connection, or migration fails.
-pub async fn connect() -> Result<DatabaseConnection, Box<dyn Error>> {
-    let url = env::var("BIFANG_DATABASE_URL").map_err(|_| {
+pub async fn connect(settings: &Settings) -> anyhow::Result<DatabaseConnection> {
+    let url = settings.database_url.clone().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
             "set BIFANG_DATABASE_URL to the server database connection URL",

@@ -1,10 +1,14 @@
 #![cfg_attr(feature = "mq-rocketmq", recursion_limit = "256")]
 
-use std::{env, error::Error, io, net::SocketAddr};
+use std::{io, net::SocketAddr};
 
 use axum::{Json, Router, body::Bytes, http::header, response::Html, routing::get};
-use serde_json::{Value, json};
+use bifang_example_server::settings::Settings;
+use serde::Serialize;
+use serde_json::json;
 use tokio::net::TcpListener;
+use utoipa::{OpenApi, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 #[cfg(feature = "graphql")]
 mod graphql;
@@ -21,11 +25,6 @@ const LIVENESS_PATH: &str = "/healthz";
 const HEALTH_CHECK_PATH: &str = "/api/v1/system/health-check";
 const OPENAPI_PATH: &str = "/openapi.json";
 const SCALAR_SCRIPT_PATH: &str = "/docs/scalar.js";
-const HEALTH_BODY: &str = concat!(
-    r#"{"status":"ok","version":""#,
-    env!("CARGO_PKG_VERSION"),
-    r#""}"#
-);
 
 #[cfg(any(
     feature = "websocket",
@@ -36,12 +35,12 @@ const HEALTH_BODY: &str = concat!(
 struct ProtocolShutdown(tokio::sync::watch::Receiver<bool>);
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
-    let address = match env::var("BIFANG_LISTEN_ADDR") {
-        Ok(address) => address,
-        Err(env::VarError::NotPresent) => DEFAULT_LISTEN_ADDR.to_owned(),
-        Err(error) => return Err(error.into()),
-    };
+async fn main() -> anyhow::Result<()> {
+    let settings = Settings::from_env()?;
+    let address = settings
+        .listen_addr
+        .as_deref()
+        .unwrap_or(DEFAULT_LISTEN_ADDR);
     let address = address.parse::<SocketAddr>().map_err(|error| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -61,9 +60,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         feature = "storage-aliyun",
         feature = "storage-cos",
     ));
-    if uses_external_infrastructure
-        && env::var_os("BIFANG_PACKAGE_SMOKE").as_deref() == Some(std::ffi::OsStr::new("1"))
-    {
+    if uses_external_infrastructure && settings.package_smoke.as_deref() == Some("1") {
         if !address.ip().is_loopback() || address.port() != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -81,19 +78,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     #[cfg(feature = "provider-tls")]
     bifang_example_server::initialize_tls();
-    let _logging = http_baseline::Logging::init()?;
+    let _logging = http_baseline::Logging::init(&settings)?;
     let listener = TcpListener::bind(address).await?;
     #[cfg(feature = "grpc")]
-    let grpc_listener = grpc::bind().await?;
+    let grpc_listener = grpc::bind(&settings).await?;
     let shutdown = shutdown_signal()?;
-    let router = configure_infrastructure(http_baseline::configure(app())?).await?;
+    let router =
+        configure_infrastructure(http_baseline::configure(app(), &settings)?, &settings).await?;
     #[cfg(any(
         feature = "mq-rabbitmq",
         feature = "mq-kafka",
         feature = "mq-nats",
         feature = "mq-rocketmq"
     ))]
-    let queue = bifang_example_server::message_queue::connect().await?;
+    let queue = bifang_example_server::message_queue::connect(&settings).await?;
     #[cfg(any(
         feature = "mq-rabbitmq",
         feature = "mq-kafka",
@@ -156,22 +154,30 @@ async fn main() -> Result<(), Box<dyn Error>> {
         feature = "mq-nats",
         feature = "mq-rocketmq"
     ))]
-    closed.map_err(|error| -> Box<dyn Error> { error })?;
+    closed.map_err(anyhow::Error::from_boxed)?;
     Ok(())
 }
 
-async fn configure_infrastructure(router: Router) -> Result<Router, Box<dyn Error>> {
+#[allow(
+    unused_variables,
+    reason = "settings are read only by the enabled infrastructure features"
+)]
+async fn configure_infrastructure(router: Router, settings: &Settings) -> anyhow::Result<Router> {
     #[cfg(any(feature = "postgres", feature = "mysql"))]
     let router = router.layer(axum::Extension(
-        bifang_example_server::sql_database::connect().await?,
+        bifang_example_server::sql_database::connect(settings).await?,
     ));
     #[cfg(feature = "mongo")]
     let router = router.layer(axum::Extension(
-        bifang_example_server::mongo_database::connect().await?,
+        bifang_example_server::mongo_database::connect(settings).await?,
     ));
-    #[cfg(any(feature = "cache-memory", feature = "cache-redis"))]
+    #[cfg(feature = "cache-redis")]
     let router = router.layer(axum::Extension(std::sync::Arc::new(
-        bifang_example_server::cache::Cache::connect().await?,
+        bifang_example_server::cache::Cache::connect(settings).await?,
+    )));
+    #[cfg(all(feature = "cache-memory", not(feature = "cache-redis")))]
+    let router = router.layer(axum::Extension(std::sync::Arc::new(
+        bifang_example_server::cache::Cache::memory(),
     )));
     #[cfg(any(
         feature = "storage-local",
@@ -180,18 +186,51 @@ async fn configure_infrastructure(router: Router) -> Result<Router, Box<dyn Erro
         feature = "storage-cos"
     ))]
     let router = router.layer(axum::Extension(
-        bifang_example_server::object_storage::ObjectStorage::from_env()?,
+        bifang_example_server::object_storage::ObjectStorage::from_settings(settings)?,
     ));
     Ok(router)
 }
 
+/// Generates the OpenAPI 3.1 document from the annotated handlers.
+#[derive(OpenApi)]
+struct ApiDoc;
+
+#[derive(Serialize, ToSchema)]
+struct Health {
+    #[schema(example = "ok")]
+    status: &'static str,
+    version: &'static str,
+}
+
+fn health_api() -> OpenApiRouter {
+    OpenApiRouter::new()
+        .routes(routes!(liveness))
+        .routes(routes!(health_check))
+}
+
 fn health_routes() -> Router {
-    Router::new()
-        .route(LIVENESS_PATH, get(health))
-        .route(HEALTH_CHECK_PATH, get(health))
+    health_api().into()
 }
 
 fn app() -> Router {
+    let api = OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(health_api());
+    #[cfg(feature = "graphql")]
+    let api = api.merge(graphql::router());
+    #[cfg(feature = "websocket")]
+    let api = api.merge(websocket::router());
+    #[cfg(feature = "sse")]
+    let api = api.merge(sse::router());
+    let (router, mut openapi) = api.split_for_parts();
+    // Omit the package metadata fields Cargo leaves empty.
+    openapi
+        .info
+        .description
+        .take_if(|description| description.is_empty());
+    openapi
+        .info
+        .license
+        .take_if(|license| license.name.is_empty());
+    let openapi = Json(openapi);
     let docs = scalar_api_reference::scalar_html(
         &json!({ "url": OPENAPI_PATH, "agent": { "disabled": true } }),
         Some(SCALAR_SCRIPT_PATH),
@@ -199,8 +238,8 @@ fn app() -> Router {
     let scalar_script = Bytes::from(
         scalar_api_reference::get_asset("scalar.js").expect("Scalar ships its JavaScript bundle"),
     );
-    let router = health_routes()
-        .route(OPENAPI_PATH, get(openapi))
+    router
+        .route(OPENAPI_PATH, get(move || async move { openapi }))
         .route("/docs", get(move || async { Html(docs) }))
         .route(
             SCALAR_SCRIPT_PATH,
@@ -210,113 +249,36 @@ fn app() -> Router {
                     scalar_script,
                 )
             }),
-        );
-    #[cfg(feature = "graphql")]
-    let router = router.merge(graphql::router());
-    #[cfg(feature = "websocket")]
-    let router = router.merge(websocket::router());
-    #[cfg(feature = "sse")]
-    let router = router.merge(sse::router());
-    router
+        )
 }
 
-async fn openapi() -> Json<Value> {
-    let health_operation = |operation_id, summary| {
-        json!({
-            "get": {
-                "operationId": operation_id,
-                "summary": summary,
-                "responses": {
-                    "200": {
-                        "description": "Service is running",
-                        "content": {
-                            "application/json": {
-                                "schema": { "$ref": "#/components/schemas/Health" }
-                            }
-                        }
-                    }
-                }
-            }
-        })
-    };
-    let paths = json!({
-        (LIVENESS_PATH): health_operation("liveness", "Liveness"),
-        (HEALTH_CHECK_PATH): health_operation("healthCheck", "System health check")
-    });
-    #[cfg(any(feature = "graphql", feature = "websocket", feature = "sse"))]
-    let paths = protocol_paths(paths);
-    Json(json!({
-        "openapi": "3.1.0",
-        "info": {
-            "title": env!("CARGO_PKG_NAME"),
-            "version": env!("CARGO_PKG_VERSION")
-        },
-        "paths": paths,
-        "components": {
-            "schemas": {
-                "Health": {
-                    "type": "object",
-                    "required": ["status", "version"],
-                    "properties": {
-                        "status": { "type": "string", "const": "ok" },
-                        "version": { "type": "string" }
-                    }
-                }
-            }
-        }
-    }))
+fn service_health() -> Json<Health> {
+    Json(Health {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+    })
 }
 
-#[cfg(any(feature = "graphql", feature = "websocket", feature = "sse"))]
-fn protocol_paths(mut paths: Value) -> Value {
-    #[cfg(feature = "graphql")]
-    {
-        paths[graphql::PATH] = json!({ "post": {
-            "summary": "Execute a GraphQL query",
-            "requestBody": {
-                "required": true,
-                "content": { "application/json": {
-                    "schema": { "type": "object", "required": ["query"], "properties": {
-                        "query": { "type": "string", "example": "{ health { status version } }" },
-                        "operationName": { "type": "string" },
-                        "variables": { "type": "object" }
-                    } }
-                } }
-            },
-            "responses": { "200": { "description": "GraphQL data or errors" } }
-        } });
-    }
-    #[cfg(feature = "graphql-subscription")]
-    {
-        paths[graphql::SUBSCRIPTION_PATH] = json!({ "get": {
-            "summary": "Open a GraphQL subscription connection",
-            "description": "Use the graphql-transport-ws WebSocket subprotocol. Example: subscription { health { status version } }.",
-            "responses": { "101": { "description": "Switching protocols" } }
-        } });
-    }
-    #[cfg(feature = "websocket")]
-    {
-        paths[websocket::PATH] = json!({ "get": {
-            "summary": "Open a WebSocket connection",
-            "description": "After connecting, send a text ping to receive a text pong.",
-            "responses": { "101": { "description": "Switching protocols" } }
-        } });
-    }
-    #[cfg(feature = "sse")]
-    {
-        paths[sse::PATH] = json!({ "get": {
-            "summary": "Subscribe to service health events",
-            "responses": { "200": {
-                "description": "A stream of health events",
-                "content": { "text/event-stream": { "schema": { "type": "string" } } }
-            } }
-        } });
-    }
-    paths
+#[utoipa::path(
+    get,
+    path = LIVENESS_PATH,
+    operation_id = "liveness",
+    summary = "Liveness",
+    responses((status = 200, description = "Service is running", body = Health))
+)]
+async fn liveness() -> Json<Health> {
+    service_health()
 }
 
-async fn health() -> ([(header::HeaderName, &'static str); 1], &'static str) {
-    ([(header::CONTENT_TYPE, "application/json")], HEALTH_BODY)
+#[utoipa::path(
+    get,
+    path = HEALTH_CHECK_PATH,
+    operation_id = "healthCheck",
+    summary = "System health check",
+    responses((status = 200, description = "Service is running", body = Health))
+)]
+async fn health_check() -> Json<Health> {
+    service_health()
 }
 
 fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
@@ -393,7 +355,7 @@ mod tests {
             .expect("router is infallible");
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[CONTENT_TYPE], "application/json");
-        let body = to_bytes(response.into_body(), 8192)
+        let body = to_bytes(response.into_body(), 64 * 1024)
             .await
             .expect("read OpenAPI response");
         let document: serde_json::Value =
@@ -404,6 +366,25 @@ mod tests {
                 document["paths"][route]["get"]["responses"]["200"]["content"]["application/json"]
                     ["schema"]["$ref"],
                 "#/components/schemas/Health"
+            );
+        }
+        assert_eq!(document["openapi"], "3.1.0");
+        assert!(document["info"].get("license").is_none());
+        assert!(document["components"]["schemas"]["Health"].is_object());
+        let protocol_operations: &[(&str, &str)] = &[
+            #[cfg(feature = "graphql")]
+            ("/graphql", "post"),
+            #[cfg(feature = "graphql-subscription")]
+            ("/graphql/ws", "get"),
+            #[cfg(feature = "websocket")]
+            ("/ws", "get"),
+            #[cfg(feature = "sse")]
+            ("/sse", "get"),
+        ];
+        for (route, method) in protocol_operations {
+            assert!(
+                document["paths"][route][method]["responses"].is_object(),
+                "{method} {route}"
             );
         }
     }

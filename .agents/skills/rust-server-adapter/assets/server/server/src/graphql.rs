@@ -1,6 +1,8 @@
 use async_graphql::{EmptyMutation, Request, Schema, SimpleObject};
 use async_graphql_axum::GraphQLResponse;
-use axum::{Json, Router, extract::State, routing::post};
+use axum::{Json, extract::State, http::HeaderMap};
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 #[cfg(not(feature = "graphql-subscription"))]
 use async_graphql::EmptySubscription as Subscription;
@@ -11,9 +13,8 @@ use {
     axum::{
         Extension,
         extract::{FromRequestParts, WebSocketUpgrade},
-        http::{HeaderMap, StatusCode, header},
+        http::{StatusCode, header},
         response::{IntoResponse, Response},
-        routing::get,
     },
     std::time::Duration,
     tokio::time::MissedTickBehavior,
@@ -61,41 +62,69 @@ impl Subscription {
     }
 }
 
-pub(super) fn router() -> Router {
+/// The request body that async-graphql parses, described for the OpenAPI document.
+#[derive(ToSchema)]
+#[schema(rename_all = "camelCase")]
+#[allow(
+    dead_code,
+    reason = "only documents the body parsed as async_graphql::Request"
+)]
+struct GraphQlRequest {
+    #[schema(example = "{ health { status version } }")]
+    query: String,
+    operation_name: Option<String>,
+    #[schema(value_type = Option<Object>)]
+    variables: Option<serde_json::Value>,
+}
+
+pub(super) fn router() -> OpenApiRouter {
     let schema = Schema::build(Query, EmptyMutation, Subscription)
         .limit_depth(16)
         .limit_complexity(256)
         .finish();
 
-    let router = Router::new().route(
-        PATH,
-        post(
-            |State(schema): State<ServerSchema>,
-             headers: axum::http::HeaderMap,
-             Json(request): Json<Request>| async move {
-                let mut response = schema.execute(request).await;
-                // Errors carry the same correlation ID as REST Problem Details.
-                if let Some(id) = headers
-                    .get("x-request-id")
-                    .and_then(|value| value.to_str().ok())
-                {
-                    for error in &mut response.errors {
-                        error
-                            .extensions
-                            .get_or_insert_with(Default::default)
-                            .set("request_id", id);
-                    }
-                }
-                GraphQLResponse::from(response)
-            },
-        ),
-    );
+    let router = OpenApiRouter::new().routes(routes!(execute));
     #[cfg(feature = "graphql-subscription")]
-    let router = router.route(SUBSCRIPTION_PATH, get(upgrade));
+    let router = router.routes(routes!(upgrade));
     router.with_state(schema)
 }
 
+#[utoipa::path(
+    post,
+    path = PATH,
+    summary = "Execute a GraphQL query",
+    request_body = GraphQlRequest,
+    responses((status = 200, description = "GraphQL data or errors"))
+)]
+async fn execute(
+    State(schema): State<ServerSchema>,
+    headers: HeaderMap,
+    Json(request): Json<Request>,
+) -> GraphQLResponse {
+    let mut response = schema.execute(request).await;
+    // Errors carry the same correlation ID as REST Problem Details.
+    if let Some(id) = headers
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+    {
+        for error in &mut response.errors {
+            error
+                .extensions
+                .get_or_insert_with(Default::default)
+                .set("requestId", id);
+        }
+    }
+    GraphQLResponse::from(response)
+}
+
 #[cfg(feature = "graphql-subscription")]
+#[utoipa::path(
+    get,
+    path = SUBSCRIPTION_PATH,
+    summary = "Open a GraphQL subscription connection",
+    description = "Use the graphql-transport-ws WebSocket subprotocol. Example: subscription { health { status version } }.",
+    responses((status = 101, description = "Switching protocols"))
+)]
 async fn upgrade(
     State(schema): State<ServerSchema>,
     Extension(mut shutdown): Extension<ProtocolShutdown>,

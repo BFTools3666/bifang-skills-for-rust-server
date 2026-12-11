@@ -28,6 +28,7 @@ use super::{
     BrokerResult, IO_TIMEOUT, Message, invalid, io_request, message, optional, required, stopped,
     tls_enabled,
 };
+use crate::settings::Settings;
 
 const BROKER_TIMEOUT_MS: u64 = 10_000;
 
@@ -45,13 +46,20 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub(super) async fn connect(address: String, topic: String) -> BrokerResult<Self> {
-        let group = required("BIFANG_MQ_GROUP")?;
-        let producer_group = required("BIFANG_MQ_PRODUCER_GROUP")?;
-        let tls = tls_enabled()?;
+    pub(super) async fn connect(
+        address: String,
+        topic: String,
+        settings: &Settings,
+    ) -> BrokerResult<Self> {
+        let group = required("BIFANG_MQ_GROUP", settings.mq_group.as_deref())?;
+        let producer_group = required(
+            "BIFANG_MQ_PRODUCER_GROUP",
+            settings.mq_producer_group.as_deref(),
+        )?;
+        let tls = tls_enabled(settings)?;
         let auth = match (
-            optional("BIFANG_MQ_USERNAME")?,
-            optional("BIFANG_MQ_PASSWORD")?,
+            optional("BIFANG_MQ_USERNAME", settings.mq_username.as_deref())?,
+            optional("BIFANG_MQ_PASSWORD", settings.mq_password.as_deref())?,
         ) {
             (Some(key), Some(secret)) => Some(AclClientRPCHook::new(
                 SessionCredentials::with_keys(key, secret),

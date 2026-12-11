@@ -1,14 +1,15 @@
-use std::{env, io, net::SocketAddr};
+use std::{io, net::SocketAddr};
+
+use bifang_example_server::settings::Settings;
 
 use tokio::{net::TcpListener, sync::watch};
 use tokio_stream::wrappers::TcpListenerStream;
 
-pub(crate) async fn bind() -> io::Result<TcpListener> {
-    let address = match env::var("BIFANG_GRPC_LISTEN_ADDR") {
-        Ok(address) => address,
-        Err(env::VarError::NotPresent) => "127.0.0.1:50051".to_owned(),
-        Err(error) => return Err(io::Error::new(io::ErrorKind::InvalidInput, error)),
-    };
+pub(crate) async fn bind(settings: &Settings) -> io::Result<TcpListener> {
+    let address = settings
+        .grpc_listen_addr
+        .as_deref()
+        .unwrap_or("127.0.0.1:50051");
     let address = address.parse::<SocketAddr>().map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,

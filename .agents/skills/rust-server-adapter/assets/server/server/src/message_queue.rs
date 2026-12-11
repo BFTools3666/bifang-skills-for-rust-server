@@ -1,8 +1,10 @@
 //! Application-owned messaging over the selected broker.
 
-use std::{env, error::Error, future::Future, io, sync::Arc, time::Duration};
+use std::{error::Error, future::Future, io, sync::Arc, time::Duration};
 
 use tokio::{sync::watch, time::timeout};
+
+use crate::settings::Settings;
 
 #[cfg(feature = "mq-kafka")]
 mod kafka;
@@ -14,6 +16,9 @@ mod rabbitmq;
 mod rocketmq;
 
 /// The result of a broker operation or an application message handler.
+///
+/// The boxed error carries broker SDK and handler errors that callers report
+/// rather than branch on. An `anyhow::Error` converts into it with `?`.
 pub type BrokerResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 const MAX_MESSAGE_BYTES: usize = 1 << 20;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -79,18 +84,19 @@ fn provider(name: Option<&str>) -> io::Result<Kind> {
 }
 
 /// Open the provisioned broker configured through BIFANG_MQ_*.
-pub async fn connect() -> Result<MessageQueue, Box<dyn Error>> {
-    let kind = provider(optional("BIFANG_MQ_PROVIDER")?.as_deref())?;
-    let address = required("BIFANG_MQ_ADDRESS")?;
-    let topic = required("BIFANG_MQ_TOPIC")?;
+pub async fn connect(settings: &Settings) -> anyhow::Result<MessageQueue> {
+    let kind =
+        provider(optional("BIFANG_MQ_PROVIDER", settings.mq_provider.as_deref())?.as_deref())?;
+    let address = required("BIFANG_MQ_ADDRESS", settings.mq_address.as_deref())?;
+    let topic = required("BIFANG_MQ_TOPIC", settings.mq_topic.as_deref())?;
     let broker = match kind {
         #[cfg(feature = "mq-kafka")]
-        Kind::Kafka => kafka::Client::connect(address, topic)
+        Kind::Kafka => kafka::Client::connect(address, topic, settings)
             .await
             .map(Arc::new)
             .map(Provider::Kafka),
         #[cfg(feature = "mq-nats")]
-        Kind::Nats => nats::Client::connect(address, topic)
+        Kind::Nats => nats::Client::connect(address, topic, settings)
             .await
             .map(Arc::new)
             .map(Provider::Nats),
@@ -100,12 +106,12 @@ pub async fn connect() -> Result<MessageQueue, Box<dyn Error>> {
             .map(Arc::new)
             .map(Provider::Rabbitmq),
         #[cfg(feature = "mq-rocketmq")]
-        Kind::Rocketmq => rocketmq::Client::connect(address, topic)
+        Kind::Rocketmq => rocketmq::Client::connect(address, topic, settings)
             .await
             .map(Arc::new)
             .map(Provider::Rocketmq),
     }
-    .map_err(|error| -> Box<dyn Error> { error })?;
+    .map_err(anyhow::Error::from_boxed)?;
     Ok(MessageQueue(broker))
 }
 
@@ -166,29 +172,25 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-fn optional(key: &str) -> io::Result<Option<String>> {
-    match env::var(key) {
-        Ok(value) if !value.trim().is_empty() => Ok(Some(value)),
-        Ok(_) => Err(io::Error::new(
+fn optional(key: &str, value: Option<&str>) -> io::Result<Option<String>> {
+    match value {
+        Some(value) if !value.trim().is_empty() => Ok(Some(value.to_owned())),
+        Some(_) => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("{key} is empty"),
         )),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(_) => Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{key} is not valid UTF-8"),
-        )),
+        None => Ok(None),
     }
 }
 
-fn required(key: &str) -> io::Result<String> {
-    optional(key)?
+fn required(key: &str, value: Option<&str>) -> io::Result<String> {
+    optional(key, value)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("configure {key}")))
 }
 
 #[cfg(any(feature = "mq-kafka", feature = "mq-rocketmq"))]
-fn tls_enabled() -> io::Result<bool> {
-    match optional("BIFANG_MQ_TLS")?.as_deref() {
+fn tls_enabled(settings: &Settings) -> io::Result<bool> {
+    match optional("BIFANG_MQ_TLS", settings.mq_tls.as_deref())?.as_deref() {
         None | Some("false") => Ok(false),
         Some("true") => Ok(true),
         _ => Err(invalid("BIFANG_MQ_TLS must be true or false")),
@@ -254,8 +256,8 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "requires a dedicated test broker and a pre-provisioned queue or topic"]
-    async fn broker_round_trip() -> Result<(), Box<dyn Error>> {
-        let broker = connect().await?;
+    async fn broker_round_trip() -> anyhow::Result<()> {
+        let broker = connect(&Settings::from_env()?).await?;
         let id = format!("bifang-test:{}", std::process::id());
         let expected_id = id.clone();
         let (stop, watch) = watch::channel(false);
@@ -284,13 +286,10 @@ mod tests {
         let published = broker.publish(&id, b"ready").await;
         let outcome = timeout(Duration::from_secs(45), delivery).await;
         stop.send_replace(true);
-        worker.await?.map_err(|error| -> Box<dyn Error> { error })?;
-        published.map_err(|error| -> Box<dyn Error> { error })?;
+        worker.await?.map_err(anyhow::Error::from_boxed)?;
+        published.map_err(anyhow::Error::from_boxed)?;
         outcome??;
-        broker
-            .close()
-            .await
-            .map_err(|error| -> Box<dyn Error> { error })?;
+        broker.close().await.map_err(anyhow::Error::from_boxed)?;
         Ok(())
     }
 }

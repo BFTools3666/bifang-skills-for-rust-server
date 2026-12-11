@@ -4,7 +4,7 @@
 
 ## 集成边界
 
-- 复用项目已审定的 SDK、Collector 和采集后端。确认应用至 Collector 所用的 OTLP/gRPC 或 OTLP/HTTP、接收地址、TLS 与认证，以及每种信号的独立 pipeline 和目标后端。为服务声明稳定的 `service.name`，按既有命名约定区分版本和部署环境。实际凭据由部署注入，日志和遥测属性排除凭据及原始业务载荷。 [OTLP 规范](https://opentelemetry.io/docs/specs/otlp/)
+- 复用项目已审定的 SDK、Collector 和采集后端。新接入时成组使用 `opentelemetry`、`opentelemetry_sdk`、`opentelemetry-otlp` 和版本匹配的 `tracing-opentelemetry`，指标可改用 `metrics` 加 `metrics-exporter-prometheus` 由 Prometheus 拉取。确认应用至 Collector 所用的 OTLP/gRPC 或 OTLP/HTTP、接收地址、TLS 与认证，以及每种信号的独立 pipeline 和目标后端。为服务声明稳定的 `service.name`，按既有命名约定区分版本和部署环境。实际凭据由部署注入，日志和遥测属性排除凭据及原始业务载荷。 [OTLP 规范](https://opentelemetry.io/docs/specs/otlp/)
 - 让导出批处理、队列大小、发送时限和重试窗口符合资源预算。评估 Collector 或后端不可用时允许丢失多少遥测，监控队列占用、导出失败和丢弃。业务请求按自身预算完成，关停只在剩余排空时间内刷新。业务承诺必须保留的审计记录采用单独的持久化与验收。 [Collector 韧性](https://opentelemetry.io/docs/collector/resiliency/) · [有界停机](../../rust-server-adapter/references/service-lifecycle.md) · [业务审计](../../rust-server-http-middleware/references/audit-and-notifications.md#业务审计)
 
 ## 验收

@@ -19,6 +19,7 @@ pub mod mongo_database;
 ))]
 pub mod object_storage;
 pub mod rest;
+pub mod settings;
 #[cfg(any(feature = "postgres", feature = "mysql"))]
 pub mod sql_database;
 

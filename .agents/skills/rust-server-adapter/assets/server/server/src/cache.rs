@@ -1,13 +1,34 @@
 //! Bounded process-local or Redis cache. Values are ephemeral and scoped by the caller.
 
+#[cfg(feature = "cache-redis")]
+use std::io;
+use std::time::Duration;
 #[cfg(feature = "cache-memory")]
 use std::{collections::VecDeque, sync::Mutex, time::Instant};
-use std::{error::Error, io, time::Duration};
+
+#[cfg(feature = "cache-redis")]
+use crate::settings::Settings;
 
 const MAX_VALUE_BYTES: usize = 64 * 1024;
 const MAX_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 #[cfg(feature = "cache-memory")]
 const MEMORY_CAPACITY: usize = 1024;
+
+/// Errors a caller can map to an input error or a dependency failure.
+#[derive(Debug, thiserror::Error)]
+pub enum CacheError {
+    #[error("invalid cache key")]
+    InvalidKey,
+    #[error("invalid cache value size or TTL")]
+    InvalidEntry,
+    #[error("cached value exceeds the size limit")]
+    ValueTooLarge,
+    #[error("cache lock poisoned")]
+    Poisoned,
+    #[cfg(feature = "cache-redis")]
+    #[error(transparent)]
+    Redis(#[from] redis::RedisError),
+}
 
 pub struct Cache {
     backend: Backend,
@@ -46,45 +67,41 @@ impl std::fmt::Debug for Cache {
 }
 
 impl Cache {
-    /// Use Redis when selected, otherwise create the bounded in-process cache.
-    pub async fn connect() -> Result<Self, Box<dyn Error>> {
-        #[cfg(feature = "cache-redis")]
-        {
-            let url = std::env::var("BIFANG_REDIS_URL")
-                .map_err(|_| io::Error::other("BIFANG_REDIS_URL is required"))?;
-            let prefix = match std::env::var("BIFANG_REDIS_KEY_PREFIX") {
-                Ok(value) => value,
-                Err(std::env::VarError::NotPresent) => env!("CARGO_PKG_NAME").to_owned(),
-                Err(error) => return Err(error.into()),
-            };
-            validate_key(&prefix)?;
-            let client = redis::Client::open(url)
-                .map_err(|_| io::Error::other("invalid BIFANG_REDIS_URL"))?;
-            let options = redis::aio::ConnectionManagerConfig::new()
-                .set_connection_timeout(Some(Duration::from_secs(5)))
-                .set_response_timeout(Some(Duration::from_secs(5)))
-                .set_number_of_retries(2);
-            let mut connection = tokio::time::timeout(
-                Duration::from_secs(10),
-                redis::aio::ConnectionManager::new_with_config(client, options),
-            )
+    /// Connect to the configured Redis server and verify it with `PING`.
+    #[cfg(feature = "cache-redis")]
+    pub async fn connect(settings: &Settings) -> anyhow::Result<Self> {
+        let url = settings
+            .redis_url
+            .clone()
+            .ok_or_else(|| io::Error::other("BIFANG_REDIS_URL is required"))?;
+        let prefix = settings
+            .redis_key_prefix
+            .clone()
+            .unwrap_or_else(|| env!("CARGO_PKG_NAME").to_owned());
+        validate_key(&prefix)?;
+        let client =
+            redis::Client::open(url).map_err(|_| io::Error::other("invalid BIFANG_REDIS_URL"))?;
+        let options = redis::aio::ConnectionManagerConfig::new()
+            .set_connection_timeout(Some(Duration::from_secs(5)))
+            .set_response_timeout(Some(Duration::from_secs(5)))
+            .set_number_of_retries(2);
+        let mut connection = tokio::time::timeout(
+            Duration::from_secs(10),
+            redis::aio::ConnectionManager::new_with_config(client, options),
+        )
+        .await
+        .map_err(|_| io::Error::other("Redis connection timed out"))?
+        .map_err(|_| io::Error::other("Redis connection failed"))?;
+        redis::cmd("PING")
+            .query_async::<String>(&mut connection)
             .await
-            .map_err(|_| io::Error::other("Redis connection timed out"))?
-            .map_err(|_| io::Error::other("Redis connection failed"))?;
-            redis::cmd("PING")
-                .query_async::<String>(&mut connection)
-                .await
-                .map_err(|_| io::Error::other("Redis health check failed"))?;
-            Ok(Self {
-                backend: Backend::Redis { connection, prefix },
-            })
-        }
-        #[cfg(all(feature = "cache-memory", not(feature = "cache-redis")))]
-        {
-            Ok(Self::memory())
-        }
+            .map_err(|_| io::Error::other("Redis health check failed"))?;
+        Ok(Self {
+            backend: Backend::Redis { connection, prefix },
+        })
     }
 
+    /// Create the bounded in-process cache.
     #[cfg(feature = "cache-memory")]
     pub fn memory() -> Self {
         Self {
@@ -92,14 +109,12 @@ impl Cache {
         }
     }
 
-    pub async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    pub async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
         validate_key(key)?;
         match &self.backend {
             #[cfg(feature = "cache-memory")]
             Backend::Memory(entries) => {
-                let mut entries = entries
-                    .lock()
-                    .map_err(|_| io::Error::other("cache lock poisoned"))?;
+                let mut entries = entries.lock().map_err(|_| CacheError::Poisoned)?;
                 let now = Instant::now();
                 entries.retain(|entry| entry.expires > now);
                 let entry = entries
@@ -122,28 +137,22 @@ impl Cache {
                     .as_ref()
                     .is_some_and(|bytes| bytes.len() > MAX_VALUE_BYTES)
                 {
-                    return Err(io::Error::other("cached value exceeds the size limit").into());
+                    return Err(CacheError::ValueTooLarge);
                 }
                 Ok(value)
             }
         }
     }
 
-    pub async fn set(&self, key: &str, value: &[u8], ttl: Duration) -> Result<(), Box<dyn Error>> {
+    pub async fn set(&self, key: &str, value: &[u8], ttl: Duration) -> Result<(), CacheError> {
         validate_key(key)?;
         if value.len() > MAX_VALUE_BYTES || !(Duration::from_millis(1)..=MAX_TTL).contains(&ttl) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "invalid cache value size or TTL",
-            )
-            .into());
+            return Err(CacheError::InvalidEntry);
         }
         match &self.backend {
             #[cfg(feature = "cache-memory")]
             Backend::Memory(entries) => {
-                let mut entries = entries
-                    .lock()
-                    .map_err(|_| io::Error::other("cache lock poisoned"))?;
+                let mut entries = entries.lock().map_err(|_| CacheError::Poisoned)?;
                 let now = Instant::now();
                 entries.retain(|entry| entry.expires > now && entry.key != key);
                 if entries.len() == MEMORY_CAPACITY {
@@ -169,13 +178,13 @@ impl Cache {
         Ok(())
     }
 
-    pub async fn delete(&self, key: &str) -> Result<(), Box<dyn Error>> {
+    pub async fn delete(&self, key: &str) -> Result<(), CacheError> {
         validate_key(key)?;
         match &self.backend {
             #[cfg(feature = "cache-memory")]
             Backend::Memory(entries) => entries
                 .lock()
-                .map_err(|_| io::Error::other("cache lock poisoned"))?
+                .map_err(|_| CacheError::Poisoned)?
                 .retain(|entry| entry.key != key),
             #[cfg(feature = "cache-redis")]
             Backend::Redis { connection, prefix } => {
@@ -189,17 +198,14 @@ impl Cache {
     }
 }
 
-fn validate_key(key: &str) -> io::Result<()> {
+fn validate_key(key: &str) -> Result<(), CacheError> {
     if key.is_empty()
         || key.len() > 128
         || key
             .bytes()
             .any(|byte| !byte.is_ascii_alphanumeric() && !matches!(byte, b'-' | b'_' | b'.'))
     {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid cache key",
-        ));
+        return Err(CacheError::InvalidKey);
     }
     Ok(())
 }

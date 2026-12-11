@@ -4,7 +4,7 @@
 
 ## 启动与凭据
 
-- 少量环境变量沿用模板的 `std::env` 与 `FromStr` 解析。已有配置文件时复用项目已声明的加载器与 Serde 类型。启动时合并并校验完整配置，再初始化依赖和接收流量。为每个启用项明确必填字段、取值范围和字段组合。关键依赖配置缺少或失效时，按启动与就绪合同停止或保持未就绪。诊断只显示字段名、来源、版本和错误类别。 [健康探针与有界停机](service-lifecycle.md)
+- 新项目启动时由 `Settings::from_env()` 用 `config` 读取 `BIFANG_*` 环境变量，得到带类型的设置结构。需要配置文件时在同一个 `config::Config` 构建器中追加文件来源。已有项目复用已声明的加载器与 Serde 类型。启动时合并并校验完整配置，再初始化依赖和接收流量。为每个启用项明确必填字段、取值范围和字段组合。关键依赖配置缺少或失效时，按启动与就绪合同停止或保持未就绪。诊断只显示字段名、来源、版本和错误类别。 [健康探针与有界停机](service-lifecycle.md)
 - 从部署侧已批准的凭据来源以最小权限取得值。排除源码、普通配置文件、命令行参数、日志和导出制品中的凭据。使用已有提供方轮换时，先验证新凭据及依赖连接，再切换并按约定排空旧连接、撤销旧值。泄露时按响应规则尽快撤销，并验证拒绝失效凭据。 [Kubernetes Secret 实践](https://kubernetes.io/docs/concepts/security/secrets-good-practices/) · [AWS Secrets Manager 轮换](https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotating-secrets.html)
 
 ## 配置切换与恢复
