@@ -2,6 +2,8 @@
 
 毕方 Harness 的 Rust HTTP 服务能力包。服务模板使用 [Axum](https://docs.rs/axum/latest/axum/) 和 [Tokio](https://tokio.rs/)，默认监听 `127.0.0.1:8080`，提供 `/healthz` 和 `/api/v1/system/health-check`。API 文档界面使用 Scalar，打开 `/docs` 可查看和试用接口，`/openapi.json` 提供 OpenAPI 合同。Scalar 的前端脚本随服务二进制提供。
 
+创建服务时需要 Cargo 和支持 Rust 2024 的 `rustfmt`。生成器按所选功能裁剪模块后会格式化源码，生成后可在工作区根运行 `cargo fmt --all --check` 复核。
+
 实现优先复用已声明的 Tokio、Axum、Tower 和原生驱动，业务层定义授权、事务和恢复语义。 [生态组件与接线验收](.agents/skills/rust-server-adapter/references/tokio-axum-ecosystem.md)
 
 | 能力 | 用途 |

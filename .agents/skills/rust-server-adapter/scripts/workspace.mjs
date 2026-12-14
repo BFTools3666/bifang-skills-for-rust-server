@@ -65,6 +65,14 @@ const featureSources = {
   'storage-cos': ['server/src/object_storage.rs'],
 };
 
+// rustfmt 也会解析未启用的 cfg 模块，声明和源码必须一起裁剪。
+function pruneModules(source, file, files) {
+  const { dir, name } = path.posix.parse(file);
+  const base = name === 'main' || name === 'lib' ? dir : dir + '/' + name;
+  return source.replace(/^#\[cfg\([^\]]*\)\]\r?\n(?:pub )?mod (\w+);\r?\n/gmu,
+    (declaration, child) => files.has(base + '/' + child + '.rs') ? declaration : '');
+}
+
 function developmentCorsOrigins(backendClients = []) {
   const origins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
   for (const client of backendClients) {
@@ -202,10 +210,15 @@ export function initialize({ root, identity, options, backendClients = [] }) {
       source = source.replace(modules, modules + '\nmod sqlite;').replace(startup, startup +
         '\n    let router = router.layer(axum::Extension(sqlite::connect().await?));');
     }
+    if (file.endsWith('.rs')) source = pruneModules(source, file, files);
     const destination = path.join(root, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.writeFileSync(destination, source.replaceAll('bifang_example_server', packageName), { flag: 'wx' });
   }
+  const formatted = spawnSync('rustfmt', ['--edition', '2024', 'server/src/lib.rs', 'server/src/main.rs'], {
+    cwd: root, encoding: 'utf8', timeout: 30_000,
+  });
+  if (formatted.status !== 0) throw new Error('Rust Server 模板格式化失败：' + (formatted.error?.message ?? formatted.stderr));
   fs.copyFileSync(
     new URL('../references/infrastructure.md', import.meta.url),
     path.join(root, 'server/INFRASTRUCTURE.md'),
