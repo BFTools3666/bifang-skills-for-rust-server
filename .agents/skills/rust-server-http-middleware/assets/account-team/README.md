@@ -15,7 +15,7 @@
 
 账号路由挂在 `/api/v1/auth`，包括 `verification-code`、`register`、`login`、`refresh`、`logout`、`profile`、`password` 和 `password/reset`。团队路由挂在 `/api/v1/auth/teams`。登录输入可用用户名或已验证邮箱，刷新令牌每次成功仅消费一次。角色定义、角色授权和成员绑定都受团队范围约束，成员权限在授权时从数据库读取。
 
-对接已有 Go 客户端时核对具体字段、状态码和错误码。参考实现使用 SQLite 和 Bearer JWT，按需适配已有 Go 数据、外部 SSO、客户端 GraphQL 或项目自有权限目录。
+对接已有客户端时核对具体字段、状态码和错误码。参考实现使用 SQLite 和 Bearer JWT，按需适配既有数据、外部 SSO、客户端 GraphQL 或项目自有权限目录。
 
 ## 本地验证
 
