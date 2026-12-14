@@ -3,6 +3,8 @@
   "id": "rust-server",
   "title": "Rust Server",
   "repository": { "url": "https://github.com/BFTools3666/bifang-skills-for-rust-server", "branch": "main" },
+  "scanProbes": ["axum"],
+  "developmentEnv": { "debug": { "RUST_BACKTRACE": "1" } },
   "capabilities": [
     {
       "id": "rust-server.adapter",
