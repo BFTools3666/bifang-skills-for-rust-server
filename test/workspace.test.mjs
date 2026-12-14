@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ const identity = { projectId: 'sqlite_demo', targetPlatforms: ['server'] };
 const sqliteEntry = 'server/src/sqlite.rs';
 const read = (root, file) => readFileSync(path.join(root, file), 'utf8');
 const defaultFeatures = root => JSON.parse(/^default = (\[.*\])$/mu.exec(read(root, 'server/Cargo.toml'))[1]);
+const checkFormat = root => execFileSync('cargo', ['fmt', '--all', '--check'], { cwd: root, timeout: 30_000 });
 
 test('Rust Server 创建仅按所选基础设施写入对应依赖与脚手架，不污染未选依赖', t => {
   const parent = mkdtempSync(path.join(tmpdir(), 'rust-server-create-test-'));
@@ -19,6 +21,7 @@ test('Rust Server 创建仅按所选基础设施写入对应依赖与脚手架�
   ]) {
     const root = path.join(parent, directory);
     const result = initialize({ root, identity, options });
+    checkFormat(root);
     assert.equal(result.serverDatabase, database);
     assert.deepEqual(result.serverProtocols, []);
     assert.equal(result.serverAdvanced, false);
@@ -91,6 +94,8 @@ test('Rust Server 独立启用所选协议，且可与 SQLite 一起使用', t =
     serverAdvanced: true, serverGrpc: true, grpcListenAddr: '127.0.0.1:51051',
   };
   const result = initialize({ root, identity, options });
+  checkFormat(root);
+  assert.match(read(root, 'server/src/main.rs'), /^mod grpc;$/mu);
   assert.deepEqual(result.serverProtocols, ['websocket', 'sse', 'graphql-subscription']);
   assert.deepEqual(defaultFeatures(root), [
     'graphql', 'websocket', 'sse', 'graphql-subscription', 'grpc', 'cache-memory', 'storage-local', 'log-file',
@@ -155,6 +160,9 @@ test('Rust Server enables selected infrastructure providers and installs their r
   for (const [options, features, environment] of matrix) {
     const root = path.join(parent, options.serverDatabase);
     const result = initialize({ root, identity, options: { serverAdvanced: true, ...options } });
+    checkFormat(root);
+    assert.match(read(root, 'server/src/lib.rs'), /^pub mod message_queue;$/mu);
+    assert.ok(read(root, 'server/src/message_queue.rs').includes('mod ' + options.serverMq + ';'));
     assert.equal(result.serverMq, options.serverMq);
     assert.deepEqual(defaultFeatures(root), features);
     assert.ok(read(root, 'server/src/http_baseline.rs').includes('const LOG_OUTPUT: &str = "' + (options.serverLog ?? 'both') + '";'));
