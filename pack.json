@@ -71,7 +71,7 @@
     {
       "id": "rust-server.persistence",
       "title": "Rust SeaORM 持久化与数据库迁移",
-      "keywords": ["SeaORM", "ORM", "SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储", "幂等性", "重复提交", "并发写入", "游标分页", "在线迁移", "备份还原", "PITR", "灾难恢复", "账期", "金额精度", "数据生命周期"],
+      "keywords": ["SeaORM", "ORM", "SQLx", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储", "幂等性", "重复提交", "并发写入", "游标分页", "在线迁移", "备份还原", "PITR", "灾难恢复", "账期", "金额精度", "数据生命周期", "T04", "SQL 绑定类型", "参数类型", "整数宽度", "预编译语句", "T02", "大数据量", "查询成本", "数据库偶发参数类型错误"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-persistence/SKILL.md",
       "requires": ["rust-server.adapter"]

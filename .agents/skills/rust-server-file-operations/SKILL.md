@@ -5,6 +5,8 @@ description: 为 Rust HTTP 服务接入实际文件导入、导出和读写操�
 
 # 实施 Rust 服务文件操作
 
+输出文件按[文件提交与恢复](https://github.com/BFTools3666/bifang-skills-for-rust/blob/main/.agents/skills/bifang-rust-file-operations/references/file-recovery.md)由实际驱动负责。对同一输出的多个工作进程按实际目标串行提交，流式处理保持大小上限，独立读回后报告结果。
+
 应用 [Rust 文件操作合同](https://github.com/BFTools3666/bifang-skills-for-rust/blob/main/.agents/skills/bifang-rust-file-operations/references/file-operations.md)。服务把经过授权的业务文件标识映射至服务拥有的允许目录，下载和上传均核验归属。按实际部署约束目录和符号链接，路径检查与打开之间可能被其他主体改动时，应限制该主体写权限或使用基于目录句柄的受控访问。
 
 按请求和对象限制字节数并流式读取，同时验证实际文件内容和格式。上传先落入请求专属的同目录临时文件，只有内容验证、必要刷新和已批准的冲突策略都满足才提交。取消、限额或 I/O 失败只清理当前请求生成的部分数据。下载按合同设置响应类型与文件名，日志和错误体只保留稳定错误和必要上下文。

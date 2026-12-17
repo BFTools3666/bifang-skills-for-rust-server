@@ -5,6 +5,10 @@ description: 为 Rust HTTP 服务用 SeaORM 接入 SQLite、PostgreSQL 或 MySQL
 
 # 实施 Rust 关系型持久化
 
+大数据量、批量查询和资源压力查[查询成本与一致性](references/query-efficiency.md)。
+
+参数绑定、连接复用和数值边界按[语句类型一致性](references/bind-types.md)核查。
+
 - 新建 Rust Server 可在创建表单选择 SQLite、PostgreSQL 或 MySQL。SQLite 使用运行目录下的 `data/app.sqlite3`，在 `src/sqlite/migration.rs` 登记迁移。PostgreSQL 和 MySQL 通过 `BIFANG_DATABASE_URL` 连接，在 `src/sql_database.rs` 登记迁移。三者在处理请求前应用迁移，处理函数通过 Axum 的 `Extension<sea_orm::DatabaseConnection>` 取得连接。MongoDB 文档存储使用专项 Skill。 [运行配置](../rust-server-adapter/references/infrastructure.md) · [MongoDB 文档存储](../rust-server-mongodb/SKILL.md)
 - 新增关系型数据库能力并需要 ORM 时，默认使用 SeaORM。启用时核对共用 Rust 候选版本和项目工具链，仅选择目标数据库的驱动及所需 Tokio/TLS 特性。沿用既有服务的数据库、ORM 或原生驱动及迁移入口。针对实际目标方言和版本验证。 [共用 Rust 依赖候选](https://github.com/BFTools3666/bifang-skills-for-rust/blob/main/.agents/skills/bifang-rust-dependency-review/references/registry-candidates.json) · [SeaORM 驱动与运行时](https://www.sea-ql.org/SeaORM/docs/install-and-config/database-and-async-runtime/)
 - 启动时用 SeaORM `ConnectOptions` 配置和复用连接池。常规 CRUD 用 `Entity` 与 `ActiveModel`，动态条件、聚合、子查询和批量 upsert 用 `sea_orm::sea_query` 构造。SeaORM 与 SeaQuery 无法表达，或实测证明其路径是性能瓶颈时，才使用 SQLx 参数化查询，并在模块注释写明原因和对应的测量。仓储保留租户范围和领域类型映射。跨仓储事务由应用层用 `TransactionTrait` 开启，查询和写入接收同一事务。既有 SQLx 模块沿用已配置的池、`Transaction` 和绑定参数。SQLite 写事务需要开始即取得写锁时，用 `begin_with_options` 指定 `SqliteTransactionMode::Immediate`。保留数据库约束和接口约定的标识、时间与金额表示。 [SeaORM ActiveModel](https://www.sea-ql.org/SeaORM/docs/basic-crud/active-model/) · [共用 Rust 兼容边界](https://github.com/BFTools3666/bifang-skills-for-rust/blob/main/.agents/skills/bifang-rust-dependency-review/references/compatibility-feedback.md#seaorm-2-的参数化语句与执行器) · [SeaORM 事务](https://www.sea-ql.org/SeaORM/docs/advanced-query/transaction/)
