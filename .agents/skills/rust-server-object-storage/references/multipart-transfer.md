@@ -5,7 +5,7 @@
 当前模板的 `ObjectStorage::put` 和 `get` 使用单对象缓冲并限制 16 MiB。已有小对象路径按现行合同交付。文件超过该上限、需要跨请求续传，或实际测得应用实例的带宽和缓冲预算不足时，评估服务转发流或客户端直传。记录选定提供方实际支持的分片数量和大小、校验值、签名权限、CORS 和生命周期策略。 [S3 分片上传](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html)
 
 - 服务转发使用 OpenDAL `Operator::reader`、`writer_with` 及 `Writer::close`，由上游流和写入预算约束缓冲。以写入完成结果决定是否发布业务记录，取消时按后端能力调用 `Writer::abort` 并清理暂存对象。 [OpenDAL Writer](https://opendal.apache.org/docs/rust/opendal/struct.Writer.html)
-- 对象直传先读取 OpenDAL 0.59 `operator.info().capability()`，检查后端是否支持预签名写入。单对象预签名用 `presign_write`。跨请求续传需要提供方 SDK 或已接入的分片 API，服务端持久化上传会话与授权边界。 [OpenDAL 能力 API](https://opendal.apache.org/docs/rust/opendal/struct.Capability.html) · [OpenDAL 预签名写入](https://opendal.apache.org/docs/rust/opendal/struct.Operator.html#method.presign_write)
+- 对象直传先用 OpenDAL 0.60 的 `operator.info().capability().presign_write()` 检查后端是否支持预签名写入。单对象预签名用 `operator.presign_write(path, expire).await`。跨请求续传需要提供方 SDK 或已接入的分片 API，服务端持久化上传会话与授权边界。 [OpenDAL 能力 API](https://opendal.apache.org/docs/rust/opendal/struct.Capability.html) · [OpenDAL 预签名写入](https://opendal.apache.org/docs/rust/opendal/struct.Operator.html#method.presign_write)
 
 ## 上传会话与完成确认
 

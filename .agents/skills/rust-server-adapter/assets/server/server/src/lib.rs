@@ -34,7 +34,11 @@ pub fn initialize_tls() {
 #[test]
 fn tls_client_builds_when_backends_select_different_crypto_providers() {
     initialize_tls();
-    let _config = rustls::ClientConfig::builder()
+    let provider = rustls::crypto::CryptoProvider::get_default()
+        .expect("initialize_tls must install a process-wide provider");
+    let _config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .expect("the installed provider must support the default TLS versions")
         .with_root_certificates(rustls::RootCertStore::empty())
         .with_no_client_auth();
 }

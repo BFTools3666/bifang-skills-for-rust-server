@@ -12,8 +12,8 @@
 
 ## Tokio 执行边界
 
-- 周期扫描用 `tokio::time::interval` 或 `interval_at`。持久化查询每次都能找回全部已到期记录时，可选 `MissedTickBehavior::Skip` 避免补发唤醒造成突发扫描。`interval` 首次会立即触发，要求延后首跑时用 `interval_at`。业务时区、已登记的运行槽位和补跑规则由持久化调度状态决定。 [Tokio Interval](https://docs.rs/tokio/1.54.1/tokio/time/struct.Interval.html) · [漏拍行为](https://docs.rs/tokio/1.54.1/tokio/time/enum.MissedTickBehavior.html)
-- 需要把认领与本进程消费解耦时，使用有界 `tokio::sync::mpsc` 或现有执行器允许的并发控制。用 `Semaphore` 限制同时执行的任务数，按可用容量认领，避免任务已获租约却在本地队列等待。进程间交付、重启恢复和去重继续复用已选 Broker 或数据库记录。 [Tokio 有界通道](https://docs.rs/tokio/1.54.1/tokio/sync/mpsc/fn.channel.html) · [健康探针与有界停机](../../rust-server-adapter/references/service-lifecycle.md)
+- 周期扫描用 `tokio::time::interval` 或 `interval_at`。持久化查询每次都能找回全部已到期记录时，可选 `MissedTickBehavior::Skip` 避免补发唤醒造成突发扫描。`interval` 首次会立即触发，要求延后首跑时用 `interval_at`。业务时区、已登记的运行槽位和补跑规则由持久化调度状态决定。 [Tokio Interval](https://docs.rs/tokio/1.54.2/tokio/time/struct.Interval.html) · [漏拍行为](https://docs.rs/tokio/1.54.2/tokio/time/enum.MissedTickBehavior.html)
+- 需要把认领与本进程消费解耦时，使用有界 `tokio::sync::mpsc` 或现有执行器允许的并发控制。用 `Semaphore` 限制同时执行的任务数，按可用容量认领，避免任务已获租约却在本地队列等待。进程间交付、重启恢复和去重继续复用已选 Broker 或数据库记录。 [Tokio 有界通道](https://docs.rs/tokio/1.54.2/tokio/sync/mpsc/fn.channel.html) · [健康探针与有界停机](../../rust-server-adapter/references/service-lifecycle.md)
 
 ## 认领、执行与恢复
 

@@ -9,7 +9,7 @@
 
 ## 配置切换与恢复
 
-- 区分可热更新的行为配置与需要滚动重启的监听、连接或进程选项。热更新先校验候选完整版本并准备所需资源，再发布一致快照。进程内只需要最新值时，在 Axum `State` 中持有 `tokio::sync::watch` 接收端，发布端通过 `send_replace` 发布用 `Arc` 共享的快照。请求或任务在开始时克隆快照，释放 `watch::Ref` 再 `.await`。订阅循环使用 `changed()` 与 `borrow_and_update()`。 [Tokio watch](https://docs.rs/tokio/1.54.1/tokio/sync/watch/)
+- 区分可热更新的行为配置与需要滚动重启的监听、连接或进程选项。热更新先校验候选完整版本并准备所需资源，再发布一致快照。进程内只需要最新值时，在 Axum `State` 中持有 `tokio::sync::watch` 接收端，发布端通过 `send_replace` 发布用 `Arc` 共享的快照。请求或任务在开始时克隆快照，释放 `watch::Ref` 再 `.await`。订阅循环使用 `changed()` 与 `borrow_and_update()`。 [Tokio watch](https://docs.rs/tokio/1.54.2/tokio/sync/watch/)
 - 候选失败时保留当前有效版本并告警。需要逐版处理或多实例一致性时，复用部署侧配置源及其持久版本记录，核对各实例的已应用版本、传播时限和回退责任。`watch` 只保存进程内最新值，中间变更可被合并。
 - 冷启动时只有在项目已批准预先保存的非敏感快照并验证其完整性、版本兼容、期限及当前环境后，才使用最后有效配置。必需凭据仍经有效的授权来源获得。权威凭据已撤销或过期时，按就绪合同停止接收相关流量。 [功能开关与灰度发布](feature-rollout.md)
 

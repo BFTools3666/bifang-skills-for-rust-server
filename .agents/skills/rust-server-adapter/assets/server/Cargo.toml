@@ -14,11 +14,11 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 config = { version = "0.15.27", default-features = false }
 # Keep Scalar's assets inside the executable even in development builds.
 rust-embed = { version = "8.14.0", features = ["debug-embed"] }
-scalar_api_reference = "0.2.36"
-serde = { version = "1.0.229", features = ["derive"] }
+scalar_api_reference = "0.2.40"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt"] }
+tokio = { version = "1.54.2", default-features = false, features = ["macros", "rt"] }
 utoipa = "6.0.0"
 utoipa-axum = "0.3.0"
 tokio-stream = { version = "0.1.19", features = ["sync", "time"] }
@@ -27,10 +27,10 @@ async-nats = { version = "0.53.0", default-features = false, features = ["jetstr
 futures-util = "0.3.34"
 krafka = { version = "=0.40.0", default-features = false, features = ["rustls-aws-lc-rs", "native-tls-roots"] }
 lapin = { version = "4.13.0", default-features = false, features = ["default-runtime", "rustls"] }
-mongodb = { version = "=3.10.2", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
-opendal = { version = "=0.59.5", default-features = false, features = ["executors-tokio"] }
-rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs"] }
-redis = { version = "=1.8.4", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots", "connection-manager"] }
+mongodb = { version = "=3.11.0", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
+opendal = { version = "=0.60.0", default-features = false, features = ["executors-tokio"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs"] }
+redis = { version = "=1.8.5", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots", "connection-manager"] }
 rocketmq-client-rust = { version = "=1.1.0", default-features = false }
 rocketmq-model = "=1.1.0"
 rocketmq-error = "=1.1.0"
@@ -40,10 +40,10 @@ rocketmq-runtime = { version = "=1.1.0", default-features = false }
 rocketmq-observability = { version = "=1.1.0", default-features = false }
 sea-orm = { version = "=2.0.4", default-features = false, features = ["macros"] }
 sea-orm-migration = { version = "=2.0.4", default-features = false }
-tonic = { version = "0.14.9", default-features = false, features = ["router", "server"] }
-tonic-health = "0.14.9"
+tonic = { version = "0.14.11", default-features = false, features = ["router", "server"] }
+tonic-health = "0.14.11"
 tower-http = { version = "0.7.1", features = ["catch-panic", "cors", "request-id", "trace"] }
-tracing = "0.1.44"
-tracing-appender = "0.2.5"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+tracing = "0.1.45"
+tracing-appender = "0.2.6"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
 uuid = { version = "1.29.3", features = ["v4"] }

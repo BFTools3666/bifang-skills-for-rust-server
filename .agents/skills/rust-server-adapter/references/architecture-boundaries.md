@@ -7,7 +7,7 @@
 - 按业务能力组织服务模块，对其他模块公开所需的用例和类型，数据映射与仓储实现留在模块内部。服务入口初始化依赖并通过 Axum `Router::with_state` 装配，业务 handler 使用 `State<T>`，需要更小子状态时用 `FromRef`。沿用现有模板的基础设施接线，请求身份等逐请求数据由提取器或中间件传递。按路由需要使用 `nest` 或 `merge`，核对前缀、认证层和错误响应。跨模块直接调用进程内用例。 [Axum State](https://docs.rs/axum/0.8.9/axum/extract/struct.State.html) · [共用 Rust Core](https://github.com/BFTools3666/bifang-skills-for-rust/blob/main/.agents/skills/bifang-rust-core/SKILL.md)
 - 为表、写入操作、约束与迁移指定负责模块。共享同一个数据库时也遵守写入边界。跨模块流程通过各模块用例协调。必须原子完成且数据位于同一事务范围时，由应用层发起事务，并把同一事务传给涉及的持久化操作。订单与库存可在一笔事务中提交，任一步骤失败后核对两者都未改变。 [业务写入与幂等恢复](../../rust-server-persistence/references/write-consistency.md)
 - 按现有模块边界控制 Rust 可见性和依赖方向。调用方经公开用例读取或修改数据。只有出现独立复用、需要额外依赖隔离或现有模块边界难以维持时，再评估拆 Cargo crate。保留原有调用合同，验证模块用例、跨模块事务和装配后的 HTTP 行为。
-- 在 Tokio 任务中优先使用项目已有异步客户端。普通本地文件 I/O 可用 `tokio::fs`，已选对象存储时复用 OpenDAL。短时同步调用通过 `spawn_blocking` 隔离，密码散列或图像处理等高开销工作在提交前用 `Semaphore` 限制并发，由阻塞任务持有许可直到退出。同步锁或 `watch::Ref` 的借用在 `.await` 前释放。 [Tokio 文件 I/O](https://docs.rs/tokio/1.54.1/tokio/fs/) · [Tokio 阻塞任务](https://docs.rs/tokio/1.54.1/tokio/task/fn.spawn_blocking.html)
+- 在 Tokio 任务中优先使用项目已有异步客户端。普通本地文件 I/O 可用 `tokio::fs`，已选对象存储时复用 OpenDAL。短时同步调用通过 `spawn_blocking` 隔离，密码散列或图像处理等高开销工作在提交前用 `Semaphore` 限制并发，由阻塞任务持有许可直到退出。同步锁或 `watch::Ref` 的借用在 `.await` 前释放。 [Tokio 文件 I/O](https://docs.rs/tokio/1.54.2/tokio/fs/) · [Tokio 阻塞任务](https://docs.rs/tokio/1.54.2/tokio/task/fn.spawn_blocking.html)
 
 ## 微服务拆分
 
