@@ -28,7 +28,7 @@ const featureDependencies = {
   'cache-memory': ['thiserror'],
   'cache-redis': ['redis', 'thiserror', 'rustls'],
   'mq-rabbitmq': ['lapin', 'futures-util', 'rustls'],
-  'mq-kafka': ['rdkafka'],
+  'mq-kafka': ['krafka', 'rustls'],
   'mq-nats': ['async-nats', 'futures-util', 'rustls'],
   'mq-rocketmq': [
     'rocketmq-client-rust', 'rocketmq-model', 'rocketmq-error', 'rocketmq-protocol',

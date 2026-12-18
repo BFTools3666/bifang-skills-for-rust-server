@@ -16,9 +16,11 @@
 
 日志默认写入控制台和按日轮转的文件。`BIFANG_LOG_DIR` 默认为 `logs/`，`BIFANG_LOG_FORMAT` 可设为 `text` 或 `json`，`RUST_LOG` 控制级别。服务监听地址写入标准错误。
 
+服务内的 TLS 统一使用 Rustls，覆盖入站和出站连接。部署时核对每个远端的加密要求、信任根和主机名。TLS 握手或认证失败时停止连接。
+
 ## 数据库、缓存与对象存储
 
-- 关系型数据库使用 SeaORM 和同版本迁移入口。SQLite 在 `src/sqlite/migration.rs` 登记迁移，PostgreSQL 和 MySQL 在 `src/sql_database.rs` 登记。已有数据库按实际迁移流程和目标方言验收。
+- 关系型数据库使用 SeaORM Entity 和同版本迁移入口，查询使用 SeaQuery（`sea_orm::sea_query`）。仅当复杂查询难以表达或实测有性能瓶颈时才考虑直接使用 SQLx，并记录理由。SQLite 在 `src/sqlite/migration.rs` 登记迁移，PostgreSQL 和 MySQL 在 `src/sql_database.rs` 登记。已有数据库按实际迁移流程和目标方言验收。
 - MongoDB 使用官方 Rust 驱动。通过 Axum `Extension<mongodb::Database>` 取得连接，并用 `ScopedDocuments` 将写入绑定到已验证租户。更新和删除核对文档版本。实际索引和事务部署按项目验证。
 - 从 `Extension<Arc<cache::Cache>>` 取缓存。内存与 Redis 提供 `get/set/delete`，写入显式给定 TTL。Redis 为外部缓存，生产使用受保护的连接及独立键前缀。
 - 从 `Extension<object_storage::ObjectStorage>` 取对象存储。本地和云端都提供按授权域隔离的 `put/get/delete`，单对象读写上限为 16 MiB。服务自动建立本地存储目录，运行进程应有独占写入权限。HTTP 上传、下载及权限检查由业务实现。
@@ -47,7 +49,7 @@ cp -n server.env.example .env.local
 | 服务 | 地址和投递目标 | 其他配置 |
 | --- | --- | --- |
 | RabbitMQ | AMQP(S) URL、已有队列名 | 认证按部署系统注入连接地址。 |
-| Kafka | Broker 地址、Topic | 设置 `BIFANG_MQ_GROUP`。使用账号认证时同时设置 `BIFANG_MQ_TLS=true`、`BIFANG_MQ_USERNAME` 和 `BIFANG_MQ_PASSWORD`。本机构建需要 C/C++ 工具链、CMake 和 vendored OpenSSL 构建所需工具。 |
+| Kafka | Broker 地址、Topic | 设置 `BIFANG_MQ_GROUP`。使用账号认证时同时设置 `BIFANG_MQ_TLS=true`、`BIFANG_MQ_USERNAME` 和 `BIFANG_MQ_PASSWORD`。`krafka` 使用 Rustls 和系统信任根。旧服务切换前核对幂等生产权限、按键分区和消费位点。私有 CA 可通过进程的 `SSL_CERT_FILE` 指定 PEM 信任包，该设置会影响进程内其他读取此变量的客户端。 |
 | NATS JetStream | NATS 地址、Subject | `BIFANG_MQ_STREAM` 对应已有 Stream，`BIFANG_MQ_GROUP` 对应使用显式确认、按该 Subject 过滤的 durable pull consumer。 |
 | RocketMQ 4.x | NameServer 地址、Topic | 设置 `BIFANG_MQ_GROUP` 和 `BIFANG_MQ_PRODUCER_GROUP`。可设置 `BIFANG_MQ_TLS=true`，使用 ACL 时由部署系统同时注入 `BIFANG_MQ_USERNAME` 和 `BIFANG_MQ_PASSWORD`。使用 Remoting 协议。 |
 

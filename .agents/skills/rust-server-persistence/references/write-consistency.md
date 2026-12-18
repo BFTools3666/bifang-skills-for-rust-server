@@ -6,7 +6,7 @@
 
 - 唯一创建由唯一约束裁决。使用目标方言的冲突处理，在可信租户范围内读取冲突后的现有记录并校验其业务身份。若并发删除可能使记录消失，明确返回冲突、重试或按恢复合同处理。
 - 单行条件可用原子更新表达，例如库存足够才扣减，版本或来源状态匹配才审批。按受影响行数区分成功与拒绝，依据合同处理冲突。涉及多行或跨仓储时，用同一事务和适用的锁或隔离级别保护条件，明确锁顺序和有限等待。仅在允许重做且预算充足时重试整个事务。
-- SeaORM 使用 `Entity::update_many` 加可信范围与状态过滤，读取 `rows_affected`。固定的方言 SQL 通过现有 SeaORM `ConnectionTrait` 和参数化语句执行。已有 SQLx 路径直接在同一 `Transaction` 上执行绑定查询。数据库负责唯一和并发裁决，应用层负责将结果映射成业务错误及重试语义。 [SeaORM 更新](https://www.sea-ql.org/SeaORM/docs/basic-crud/update/) · [SeaORM 事务](https://www.sea-ql.org/SeaORM/docs/advanced-query/transaction/)
+- SeaORM 使用 `Entity::update_many` 加可信范围与状态过滤，读取 `rows_affected`。查询和更新条件用 SeaQuery 构造。符合[SQLx 例外条件](../SKILL.md)时也要在同一事务上绑定参数执行。数据库负责唯一和并发裁决，应用层负责将结果映射成业务错误及重试语义。 [SeaORM 更新](https://www.sea-ql.org/SeaORM/docs/basic-crud/update/) · [SeaORM 事务](https://www.sea-ql.org/SeaORM/docs/advanced-query/transaction/)
 - 把业务校验和本地提交安排在最短事务范围内。按实际数据库配置连接获取及语句预算，失败后回滚并确认连接归还。对配送、支付等外部副作用，先定义稳定业务标识、去重、状态查询、对账或补偿。提交后必须发出的异步事件见 [后台任务与可靠投递](../../rust-server-message-queue/references/reliable-delivery.md)。
 
 ## 处理重复提交与结果未知

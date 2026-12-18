@@ -33,7 +33,7 @@ test('Rust Server 创建仅按所选基础设施写入对应依赖与脚手架�
     assert.equal(existsSync(path.join(root, sqliteEntry)), database === 'sqlite');
     assert.equal(existsSync(path.join(root, 'Cargo.lock')), false);
     assert.match(read(root, '.gitignore'), /^\/Cargo\.lock$/mu);
-    assert.doesNotMatch(read(root, 'Cargo.toml'), /^(?:rdkafka|rocketmq-|mongodb|redis|lapin|async-nats|tonic)\b/mu);
+    assert.doesNotMatch(read(root, 'Cargo.toml'), /^(?:krafka|rdkafka|rocketmq-|mongodb|redis|lapin|async-nats|tonic)\b/mu);
     assert.deepEqual(defaultFeatures(root), ['graphql', 'cache-memory', 'storage-local', 'log-file']);
     assert.match(read(root, 'server/src/http_baseline.rs'), /const LOG_OUTPUT: &str = "both";/u);
     const example = read(root, 'server/server.env.example');
@@ -62,11 +62,38 @@ test('Rust Server 创建仅按所选基础设施写入对应依赖与脚手架�
   assert.match(read(root, '.gitignore'), /^\/Cargo\.lock$/mu);
   assert.match(read(root, 'server/Cargo.toml'), /^sea-orm-migration = .*"sqlx-sqlite"/mu);
   assert.match(read(root, 'Cargo.toml'), /^opendal\s*=/mu);
-  assert.doesNotMatch(read(root, 'Cargo.toml'), /^(?:rdkafka|rocketmq-|mongodb|redis)\b/mu);
+  assert.doesNotMatch(read(root, 'Cargo.toml'), /^(?:krafka|rdkafka|rocketmq-|mongodb|redis)\b/mu);
   assert.match(read(root, 'server/src/main.rs'), /router\.layer\(axum::Extension\(sqlite::connect\(\)\.await\?\)\)/u);
   assert.match(read(root, 'server/src/http_baseline.rs'), /http:\/\/localhost:1420/u);
   assert.match(read(root, 'server/src/http_baseline.rs'), /http:\/\/127\.0\.0\.1:8790/u);
   assert.equal(existsSync(path.join(root, 'server/data')), false);
+});
+
+test('relational databases use SeaORM drivers and Kafka selects Rustls even with local SQLite', t => {
+  const parent = mkdtempSync(path.join(tmpdir(), 'rust-server-database-tls-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  for (const database of ['sqlite', 'postgres', 'mysql']) {
+    const root = path.join(parent, database);
+    initialize({ root, identity, options: { serverDatabase: database, serverAdvanced: true, serverMq: 'kafka', mqTls: true } });
+    const workspace = read(root, 'Cargo.toml');
+    const member = read(root, 'server/Cargo.toml');
+    assert.match(workspace, /^sea-orm = .*default-features = false.*"macros"/mu);
+    assert.doesNotMatch(workspace + member, /^(?:sqlx|sea-query|rdkafka|openssl|native-tls)\s*=|ssl-vendored/mu);
+    assert.match(workspace, /^krafka = .*default-features = false.*"rustls-aws-lc-rs"/mu);
+    assert.match(workspace, /^rustls = /mu);
+    assert.match(member, /^mq-kafka = .*"dep:krafka".*"provider-tls"/mu);
+    assert.match(member, /^provider-tls = \["dep:rustls"\]/mu);
+    assert.match(read(root, 'server/INFRASTRUCTURE.md'), /SeaORM Entity.*SeaQuery.*SQLx/u);
+    if (database === 'sqlite') {
+      assert.match(member, /^sea-orm = .*"runtime-tokio", "sqlx-sqlite"/mu);
+    } else {
+      const features = member.split('\n').find(line => line.startsWith(database + ' = '));
+      for (const dependency of ['sea-orm', 'sea-orm-migration']) {
+        assert.ok(features.includes(dependency + '/sqlx-' + database));
+        assert.ok(features.includes(dependency + '/runtime-tokio-rustls'));
+      }
+    }
+  }
 });
 
 test('Rust Server 在创建预览拒绝无效数据库和未知字段', () => {

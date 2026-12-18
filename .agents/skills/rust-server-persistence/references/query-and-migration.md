@@ -4,7 +4,7 @@
 
 - 为订单、审计记录或消息列表定义可信数据范围、过滤条件、排序方向、页长上限与可见性。保留已有页码合同。按实时列表读取时，约定浏览期间的新增、删除与排序变更如何呈现。导出若承诺固定结果，选择适合其时长的快照、固定数据集或可重建水位，并持久化续跑检查点。
 - 新建或已确认变更游标合同的大列表，使用稳定的复合排序，以唯一键打破并列。订单可按 `created_at DESC, id DESC` 排序，用上一页实际最后一行的时间与 ID 继续查询。明确空值与边界比较。校验游标结构、范围和与当前筛选、排序及授权作用域的绑定，每页都执行资源权限检查。
-- SeaORM 查询优先用已有的 `Paginator`（页码合同）或 `Select::cursor_by`、`Cursor`（键集分页）。把排序列和游标值按同一顺序传入查询，并在应用层维护对外游标校验与可见性。既有 SQLx 查询用参数绑定表达同样的边界，复用项目现有的游标编码。 [SeaORM 查询与分页](https://www.sea-ql.org/SeaORM/docs/basic-crud/select/) · [SeaORM Cursor](https://docs.rs/sea-orm/2.0.4/sea_orm/struct.Cursor.html)
+- 在 SeaORM 实体上构造 SeaQuery 查询，分页用 `Paginator`（页码合同）或 `Select::cursor_by`、`Cursor`（键集分页）。把排序列和游标值按同一顺序传入查询，并在应用层维护对外游标校验与可见性。确需按[持久化规则](../SKILL.md)使用 SQLx 时，绑定相同的边界值并复用项目的游标编码。 [SeaORM 查询与分页](https://www.sea-ql.org/SeaORM/docs/basic-crud/select/) · [SeaORM Cursor](https://docs.rs/sea-orm/2.0.4/sea_orm/struct.Cursor.html)
 - 根据真实等值筛选、范围查询和排序核对目标数据库上的索引。例如按租户连续读取订单时，可评估 `(tenant_id, created_at, id)` 索引。以代表性数据量、分布和查询参数检查执行计划，再决定是否调整索引。 [PostgreSQL 排序与分页语义](https://www.postgresql.org/docs/current/queries-limit.html)
 
 ## 已上线数据库变更

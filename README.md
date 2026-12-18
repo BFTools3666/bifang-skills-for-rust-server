@@ -11,7 +11,7 @@
 | [`rust-server.adapter`](.agents/skills/rust-server-adapter/SKILL.md) | 创建 Cargo 服务、识别已有适配项目、接线开发与版本入口 |
 | [`rust-server.test`](.agents/skills/rust-server-test/SKILL.md) | 验证 API、业务契约及前后端联调 |
 | [`rust-server.graphql`](.agents/skills/rust-server-graphql/SKILL.md) | 扩展 GraphQL 查询和可选订阅，维护与 REST 的边界 |
-| [`rust-server.persistence`](.agents/skills/rust-server-persistence/SKILL.md) | 用 SeaORM 接入 SQLite、PostgreSQL 和 MySQL，维护仓储、事务和迁移 |
+| [`rust-server.persistence`](.agents/skills/rust-server-persistence/SKILL.md) | 用 SeaORM Entity 接入 SQLite、PostgreSQL 和 MySQL，使用 SeaQuery 构造查询，维护事务和迁移 |
 | [`rust-server.mongodb`](.agents/skills/rust-server-mongodb/SKILL.md) | 配置原生驱动、租户范围和版本化文档操作 |
 | [`rust-server.cache`](.agents/skills/rust-server-cache/SKILL.md) | 接线内存或 Redis 缓存，定义键空间、TTL 和失效策略 |
 | [`rust-server.message-queue`](.agents/skills/rust-server-message-queue/SKILL.md) | 接入四种 Broker，实施发布、消费、业务确认和停机 |

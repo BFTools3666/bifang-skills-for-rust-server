@@ -14,7 +14,7 @@
 
 本地存储默认写入运行目录的 `data/storage`，可用 `BIFANG_STORAGE_LOCAL_DIR` 指定由服务进程独占写入的目录。
 
-`src/sqlite/migration.rs` 的迁移列表初始为空。按项目的数据模型实现 SeaORM 迁移，再按执行顺序加入 `Migrator::migrations()`。需要访问数据库的处理函数可通过 `axum::Extension<sea_orm::DatabaseConnection>` 获取共享连接。
+`src/sqlite/migration.rs` 的迁移列表初始为空。按项目的数据模型定义 SeaORM Entity，用 SeaQuery 构造查询。实现 SeaORM 迁移后，再按执行顺序加入 `Migrator::migrations()`。需要访问数据库的处理函数可通过 `axum::Extension<sea_orm::DatabaseConnection>` 获取共享连接。
 
 ```sh
 cargo test

@@ -25,10 +25,10 @@ tokio-stream = { version = "0.1.19", features = ["sync", "time"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 async-nats = { version = "0.53.0", default-features = false, features = ["jetstream", "aws-lc-rs"] }
 futures-util = "0.3.34"
-lapin = { version = "4.13.0", features = ["tokio"] }
+krafka = { version = "=0.40.0", default-features = false, features = ["rustls-aws-lc-rs", "native-tls-roots"] }
+lapin = { version = "4.13.0", default-features = false, features = ["default-runtime", "rustls"] }
 mongodb = { version = "=3.10.2", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
 opendal = { version = "=0.59.5", default-features = false, features = ["executors-tokio"] }
-rdkafka = { version = "0.40.0", default-features = false, features = ["tokio", "cmake-build", "ssl-vendored", "libz"] }
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs"] }
 redis = { version = "=1.8.4", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots", "connection-manager"] }
 rocketmq-client-rust = { version = "=1.1.0", default-features = false }

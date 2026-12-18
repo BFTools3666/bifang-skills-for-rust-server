@@ -21,7 +21,7 @@ mongo = ["dep:mongodb", "provider-tls"]
 cache-memory = ["dep:thiserror"]
 cache-redis = ["dep:redis", "dep:thiserror", "tokio/time", "provider-tls"]
 mq-rabbitmq = ["dep:lapin", "dep:futures-util", "tokio/time", "tokio/sync", "provider-tls"]
-mq-kafka = ["dep:rdkafka", "tokio/time", "tokio/sync"]
+mq-kafka = ["dep:krafka", "tokio/time", "tokio/sync", "provider-tls"]
 mq-nats = ["dep:async-nats", "dep:futures-util", "tokio/time", "tokio/sync", "provider-tls"]
 mq-rocketmq = ["dep:rocketmq-client-rust", "dep:rocketmq-model", "dep:rocketmq-error", "dep:rocketmq-protocol", "dep:rocketmq-transport", "dep:rocketmq-runtime", "dep:rocketmq-observability", "tokio/time", "tokio/sync", "provider-tls"]
 storage-local = ["dep:opendal", "dep:futures-util", "opendal/services-fs", "tokio/fs"]
@@ -47,10 +47,10 @@ tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
 tokio-stream = { workspace = true, optional = true }
 async-nats = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
+krafka = { workspace = true, optional = true }
 lapin = { workspace = true, optional = true }
 mongodb = { workspace = true, optional = true }
 opendal = { workspace = true, optional = true }
-rdkafka = { workspace = true, optional = true }
 redis = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 rocketmq-client-rust = { workspace = true, optional = true }

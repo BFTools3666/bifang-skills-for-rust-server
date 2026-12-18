@@ -22,6 +22,7 @@
     {
       "id": "serverDatabase",
       "label": "服务端数据库",
+      "help": "SQLite、PostgreSQL 和 MySQL 使用 SeaORM Entity 和 SeaQuery。网络数据库的 TLS 使用 Rustls。",
       "type": "choice",
       "required": false,
       "default": "sqlite",
@@ -179,7 +180,7 @@
           ]
         }
       },
-      "help": "填写 IP:端口。对外监听前需在部署环境配置访问控制与 TLS。对应 BIFANG_GRPC_LISTEN_ADDR。"
+      "help": "填写 IP:端口。对外监听前配置访问控制。服务进程终止 TLS 时统一使用 Rustls。对应 BIFANG_GRPC_LISTEN_ADDR。"
     },
     {
       "id": "serverMq",
@@ -325,7 +326,7 @@
           ]
         }
       },
-      "help": "对应 BIFANG_MQ_TLS。Kafka 启用账号认证时需要 TLS。"
+      "help": "对应 BIFANG_MQ_TLS，TLS 使用 Rustls。Kafka 启用账号认证时需要 TLS。"
     }
   ],
   "notes": [

@@ -17,6 +17,6 @@ description: 为 Rust Server 接入 RabbitMQ、Kafka、NATS JetStream 或 Rocket
 | 客户端 | 原生入口 |
 | --- | --- |
 | RabbitMQ `lapin` | `confirm_select` 与 `PublisherConfirm` 判断发布，`basic_qos` 控制预取，业务提交后 `ack`，按队列策略使用 `nack`。 [发布确认](https://docs.rs/lapin/latest/lapin/struct.PublisherConfirm.html) · [Channel](https://docs.rs/lapin/latest/lapin/struct.Channel.html) |
-| Kafka `rdkafka` | `FutureProducer` 获取交付结果，`StreamConsumer` 在处理完成后提交位点。并发消费时只提交同一分区已连续完成的位置。 [Producer](https://docs.rs/rdkafka/latest/rdkafka/producer/index.html) · [Consumer](https://docs.rs/rdkafka/latest/rdkafka/consumer/trait.Consumer.html) |
+| Kafka `krafka` | `Kafka` 共用 Rustls 配置与连接池。账号认证使用 TLS 上的 SASL/PLAIN。用 `Producer::send` 等待确认，消费组禁用自动提交，`Consumer::recv` 每次交付一条，处理成功后才调用 `commit`。替换既有客户端时核对按键分区、幂等生产权限和消费位点。 [Krafka](https://docs.rs/krafka/0.40.0/krafka/) |
 | NATS `async-nats` | 使用 JetStream 发布回执和 durable pull consumer 的显式确认，按服务端配置核对 `Nats-Msg-Id` 去重窗口。 [JetStream](https://docs.rs/async-nats/latest/async_nats/jetstream/index.html) · [JetStream Stream 配置](https://docs.nats.io/learn/jetstream/your-first-stream) |
 | RocketMQ `rocketmq-client-rust` | 沿用支持 NameServer 和 Remoting 的生产者、消费者及消费结果回调，由客户端处理路由与连接。 [RocketMQ Rust 客户端](https://github.com/mxsm/rocketmq-rust/tree/main/rocketmq-client) |
