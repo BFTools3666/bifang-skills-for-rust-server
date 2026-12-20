@@ -159,7 +159,7 @@
     {
       "id": "rust-server.app-update",
       "title": "Rust 应用更新服务与制品验证",
-      "keywords": ["应用更新", "整包升级", "OTA", "更新签名", "安装包上传", "升级清单", "更新网关"],
+      "keywords": ["应用更新", "应用升级", "升级逻辑", "首发整包", "强更", "强制更新", "整包更新", "整包升级", "OTA", "更新签名", "安装包上传", "升级清单", "更新网关"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-app-update/SKILL.md",
       "requires": ["rust-server.adapter"]
