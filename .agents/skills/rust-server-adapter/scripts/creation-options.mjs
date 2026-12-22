@@ -56,36 +56,28 @@ export function resolveCreationOptions(options) {
   const unknown = Object.keys(options).filter(key => key !== 'serverLog' && !fields.some(field => field.id === key));
   if (unknown.length) throw new Error('Rust Server 未知创建参数：' + unknown.join('、'));
 
-  const legacyGrpc = Array.isArray(options.serverProtocols) && options.serverProtocols.includes('grpc');
-  const legacyMq = options.serverMq !== undefined && options.serverMq !== 'none';
-  const input = {
-    ...options,
-    serverAdvanced: Object.hasOwn(options, 'serverAdvanced') ? options.serverAdvanced : legacyGrpc || legacyMq,
-  };
-  if (legacyGrpc && input.serverAdvanced === false) throw new Error('Rust Server 的 gRPC 需要开启高级选项');
-  if (legacyGrpc && input.serverGrpc === undefined) input.serverGrpc = true;
-
   const selected = { serverGrpc: false, serverMq: 'none' };
   for (const field of fields) {
     const { id, type, when } = field;
     if (when && !Object.entries(when.answers).every(([key, values]) => values.includes(selected[key]))) {
-      if (Object.hasOwn(input, id) && !(id === 'serverMq' && input[id] === 'none')) {
-        throw new Error('Rust Server 的 ' + id + ' 仅在对应的配置选项启用时适用');
+      if (Object.hasOwn(options, id) && !(id === 'serverMq' && options[id] === 'none')) {
+        const needed = Object.entries(when.answers).map(([key, values]) => key + ' 为 ' + values.join(' 或 ')).join('，且 ');
+        throw new Error('Rust Server 的 ' + id + ' 仅在 ' + needed + ' 时适用');
       }
       continue;
     }
-    const value = Object.hasOwn(input, id) ? input[id] : field.default;
+    const value = Object.hasOwn(options, id) ? options[id] : field.default;
     if (value === undefined) continue;
 
     if (type === 'choice') {
       const allowed = optionValues(field);
-      // 已保存的创建请求可显式关闭此前可禁用的能力。
+      // 表单不提供关闭项，创建请求可用 none 显式关闭缓存或存储。
       if (id === 'serverCache' || id === 'serverStorage') allowed.push('none');
       if (!allowed.includes(value)) throw new Error('Rust Server 的 ' + id + ' 请选择 ' + allowed.join('、'));
     } else if (type === 'list') {
       const allowed = optionValues(field);
       if (!Array.isArray(value) || value.length !== new Set(value).size ||
-          value.some(item => !allowed.includes(item) && item !== 'graphql' && item !== 'grpc')) {
+          value.some(item => !allowed.includes(item))) {
         throw new Error('Rust Server 的 ' + id + ' 请选择 ' + allowed.join('、') + '，且不能重复');
       }
       selected[id] = allowed.filter(item => value.includes(item));

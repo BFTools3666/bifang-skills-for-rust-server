@@ -131,31 +131,31 @@ test('Rust Server 独立启用所选协议，且可与 SQLite 一起使用', t =
   assert.equal(existsSync(path.join(root, 'server/src/grpc.rs')), true);
   assert.match(read(root, 'server/server.env.example'), /^BIFANG_GRPC_LISTEN_ADDR=127\.0\.0\.1:51051$/mu);
 
-  const legacy = path.join(parent, 'legacy');
-  const legacyOptions = {
-    serverProtocols: ['sse', 'graphql', 'grpc'], serverCache: 'none', serverStorage: 'none', serverLog: 'console',
+  const minimal = path.join(parent, 'minimal');
+  const minimalOptions = {
+    serverProtocols: ['sse'], serverAdvanced: true, serverGrpc: true, serverCache: 'none', serverStorage: 'none', serverLog: 'console',
   };
-  const legacyResult = initialize({ root: legacy, identity, options: legacyOptions });
-  assert.deepEqual(legacyResult.serverProtocols, ['sse']);
-  assert.equal(legacyResult.serverGrpc, true);
-  assert.deepEqual(defaultFeatures(legacy), ['graphql', 'sse', 'grpc']);
-  assert.match(read(legacy, 'server/server.env.example'), /^BIFANG_GRPC_LISTEN_ADDR=127\.0\.0\.1:50051$/mu);
+  const minimalResult = initialize({ root: minimal, identity, options: minimalOptions });
+  assert.deepEqual(minimalResult.serverProtocols, ['sse']);
+  assert.equal(minimalResult.serverGrpc, true);
+  assert.deepEqual(defaultFeatures(minimal), ['graphql', 'sse', 'grpc']);
+  assert.match(read(minimal, 'server/server.env.example'), /^BIFANG_GRPC_LISTEN_ADDR=127\.0\.0\.1:50051$/mu);
 });
 
 test('Rust Server 在创建预览拒绝未知、重复或类型错误的协议', () => {
-  for (const serverProtocols of [['quic'], ['sse', 'sse'], 'graphql', null]) {
+  for (const serverProtocols of [['quic'], ['grpc'], ['graphql'], ['sse', 'sse'], 'graphql', null]) {
     assert.throws(() => validateOptions({ identity, options: { serverProtocols } }), /serverProtocols/u);
   }
 });
 
 test('Rust Server 拒绝未启用能力的专属配置', () => {
   for (const [options, field] of [
-    [{ serverAdvanced: false, serverProtocols: ['grpc'] }, 'gRPC'],
     [{ serverAdvanced: false, serverGrpc: true }, 'serverGrpc'],
     [{ serverAdvanced: true, serverGrpc: false, grpcListenAddr: '127.0.0.1:50051' }, 'grpcListenAddr'],
     [{ serverAdvanced: true, serverGrpc: true, grpcListenAddr: '127.0.0.1:0' }, 'grpcListenAddr'],
     [{ serverCache: 'memory', redisUrl: 'redis://127.0.0.1:6379' }, 'redisUrl'],
     [{ serverAdvanced: false, serverMq: 'kafka' }, 'serverMq'],
+    [{ serverMq: 'kafka' }, 'serverMq 仅在 serverAdvanced 为 true'],
     [{ serverAdvanced: true, serverMq: 'rabbitmq', mqGroup: 'worker' }, 'mqGroup'],
   ]) {
     assert.throws(() => validateOptions({ identity, options }), new RegExp(field, 'u'));
