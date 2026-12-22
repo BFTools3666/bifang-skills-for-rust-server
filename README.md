@@ -46,7 +46,20 @@ Rust Server 适配器会将关系型持久化和七项基础设施 Skill 纳入�
 
 创建 Workspace 成员时，服务 crate 位于 `<项目 ID>_server/server/`。按表单确认项目后，使用 Workspace 的开发入口，或在服务 crate 目录执行 `cargo run`。同一目录下可用 `cargo test` 运行服务测试。锁文件遵循共用 `rust.dependency-review` 策略（默认忽略 `Cargo.lock`，仅在显式跟踪锁文件时使用 `--locked`）。
 
-创建时依次选择数据库、推送协议、缓存、对象存储和是否开启高级配置。默认启用 SQLite、GraphQL 查询、进程内缓存、本地对象存储和控制台加轮转文件日志。WebSocket、SSE 和 GraphQL Subscription 可多选。启用高级配置后可以选择 gRPC 和消息队列。所选项通过 `adapterOptions["rust-server"]` 传递，非敏感配置写入 `server/server.env.example`，凭据由运行环境提供。 [基础设施与配置](.agents/skills/rust-server-adapter/references/infrastructure.md)
+### 创建服务
+
+创建时依次选择数据库、推送协议、缓存、对象存储和是否开启高级配置，每轮确认一项。数据库可选 SQLite、PostgreSQL、MySQL、MongoDB 或关闭，对象存储可选本地目录、S3 兼容存储、阿里云 OSS 或腾讯云 COS。选择 Redis 后确认无凭据的连接地址和键前缀。默认启用 SQLite、GraphQL 查询、进程内缓存、本地对象存储和控制台加轮转文件日志。WebSocket、SSE 和 GraphQL Subscription 可多选。启用高级配置后可以选择 gRPC 和消息队列。消息队列支持 RabbitMQ、Kafka、NATS JetStream 和 RocketMQ 4.x，按所选驱动确认连接地址、主题及适用的消费组、流、生产者组或 TLS 设置。所选项通过 `adapterOptions["rust-server"]` 传递，非敏感配置写入 `server/server.env.example`，凭据由运行环境提供。React Web 接入同一 Workspace 时使用通用 HTTP 客户端及 Vite 开发代理。
+
+完成 Logo 选择和汇总后，在创建请求中填写 `"adapterPlatforms": {"rust-server": ["server"]}`。以下命令预览实际路径，确认后沿用参数并加 `--apply`。追加到已有 Workspace 时使用 `form add` 和 `add --workspace-members`。
+
+```sh
+node scripts/harness.mjs create --workspace-members --root /path/to/billing-api \
+  --request /path/to/billing_api.json --select rust-server.adapter --packs-dir ..
+```
+
+请求的 `projectId` 为 `billing_api` 时，从 Workspace 根运行 `pnpm run dev billing_api_server server` 启动，用 `pnpm run test billing_api_server` 执行测试。服务需要 Rust 1.100.0 或更新版本，可用 `BIFANG_LISTEN_ADDR` 覆盖监听地址。
+
+[基础设施与配置](.agents/skills/rust-server-adapter/references/infrastructure.md)
 
 | 选项 | 默认入口 | 可验证的行为 |
 | --- | --- | --- |
