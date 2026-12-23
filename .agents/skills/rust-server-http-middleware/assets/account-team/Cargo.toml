@@ -20,10 +20,10 @@ sea-orm-migration = { version = "=2.0.4", default-features = false, features = [
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
-tokio = { version = "1.54.2", features = ["rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
 tower-http = { version = "0.7.1", default-features = false, features = ["set-header"] }
-uuid = { version = "1.29.3", features = ["v4"] }
+uuid = { version = "1.30.0", features = ["v4"] }
 
 [dev-dependencies]
-tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }
 tower = { version = "0.5.3", features = ["util"] }

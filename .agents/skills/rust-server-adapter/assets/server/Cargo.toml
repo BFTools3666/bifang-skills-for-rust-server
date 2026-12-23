@@ -14,18 +14,18 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 config = { version = "0.15.27", default-features = false }
 # Keep Scalar's assets inside the executable even in development builds.
 rust-embed = { version = "8.14.0", features = ["debug-embed"] }
-scalar_api_reference = "0.2.40"
+scalar_api_reference = "0.2.41"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-thiserror = "2.0.21"
-tokio = { version = "1.54.2", default-features = false, features = ["macros", "rt"] }
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", default-features = false, features = ["macros", "rt"] }
 utoipa = "6.0.0"
 utoipa-axum = "0.3.0"
 tokio-stream = { version = "0.1.19", features = ["sync", "time"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 async-nats = { version = "0.53.0", default-features = false, features = ["jetstream", "aws-lc-rs"] }
 futures-util = "0.3.34"
-krafka = { version = "=0.40.0", default-features = false, features = ["rustls-aws-lc-rs", "native-tls-roots"] }
+krafka = { version = "=0.41.0", default-features = false, features = ["rustls-aws-lc-rs", "native-tls-roots"] }
 lapin = { version = "4.13.0", default-features = false, features = ["default-runtime", "rustls"] }
 mongodb = { version = "=3.11.0", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
 opendal = { version = "=0.60.0", default-features = false, features = ["executors-tokio"] }
@@ -46,4 +46,4 @@ tower-http = { version = "0.7.1", features = ["catch-panic", "cors", "request-id
 tracing = "0.1.45"
 tracing-appender = "0.2.6"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
-uuid = { version = "1.29.3", features = ["v4"] }
+uuid = { version = "1.30.0", features = ["v4"] }
