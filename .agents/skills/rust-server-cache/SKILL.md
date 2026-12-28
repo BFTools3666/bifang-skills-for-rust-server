@@ -1,9 +1,11 @@
 ---
 name: rust-server-cache
-description: 为 Rust HTTP 服务接入进程内缓存或 Redis，定义键空间、TTL、写后失效和缓存故障行为，并验证真实命中与过期。
+description: 为 Rust HTTP 服务接入进程内缓存或 Redis，用 Docker 搭建本地 Redis，定义键空间、TTL、写后失效和缓存故障行为，并验证真实命中与过期。
 ---
 
 # 实施 Rust Server 缓存
+
+本地联调 Redis 时优先复用 [Docker 搭建与 Rustls 接线指南](references/local-redis.md) 和[独立启动脚本](scripts/setup-local-redis.mjs)。先检查项目已有实例，按需启动独立服务。
 
 1. 只需单进程复用数据时可选 `serverCache = "memory"`。多个实例需要读取同一份缓存时可选 `redis`，由启动配置提供 Redis URL 和适用的键前缀。现有服务沿用已声明的缓存入口和错误语义。 [运行配置](../rust-server-adapter/references/infrastructure.md)
 2. 从 Axum 的 `Extension<Arc<cache::Cache>>` 取共享缓存。使用 `get(key)`、`set(key, bytes, ttl)` 和 `delete(key)`。模板的缓存键长 1 至 128 个字符，允许 ASCII 字母、数字和 `-`、`_`、`.`。单值最多 64 KiB，写入 TTL 为 1 毫秒至 24 小时。内存缓存最多 1024 项，达到容量时淘汰最久未访问的项。Redis 默认按服务包名加前缀，共用 Redis 的不同部署应设独立前缀。
