@@ -76,6 +76,17 @@ curl -fsS http://127.0.0.1:8080/api/v1/system/health-check
 
 要构建当前工作树的本机二进制，选择 `rust-server.local-build`，再通过 Harness `build --local rust-server.local-build --packs-dir ..` 预览并按摘要执行。正式制品使用 `rust-server.package` 和打包表单，从确认的发布标签或提交构建。
 
+## 本地 Docker 联调
+
+两份独立脚本随 Rust Server 的缓存和对象存储 Skill 安装。可各自复制到开发目录，只依赖 Node.js 和本机 Docker Compose。创建项目时不会启动容器，首次构建需要联网。已有项目用 Harness 升级受管层后可获得新脚本。
+
+| 使用场景 | 复制脚本后在开发目录执行 |
+| --- | --- |
+| [本地 Redis、TLS 和库号](.agents/skills/rust-server-cache/references/local-redis.md) | `node setup-local-redis.mjs myapp-dev 16379 0` |
+| [本地阿里云 OSS 模拟器](.agents/skills/rust-server-object-storage/references/local-oss.md) | `node setup-local-oss.mjs myapp-dev 19444` |
+
+能力包维护者可以运行 `node --test test/local-infrastructure.test.mjs` 检查参数和本机边界。设置 `BIFANG_TEST_LOCAL_DOCKER=1` 后同一命令还会用随机名称和空闲端口创建、重启并清理两个测试实例。
+
 ## 来源
 
 能力划分与 Harness 接线参考 [Go Server Skills](https://github.com/BFTools3666/bifang-skills-for-go-server/tree/330e5f11c4f796241a8a629bf24147925bfe602a)。[pack.json](pack.json) 登记本包的能力、依赖和 hook。

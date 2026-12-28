@@ -1,4 +1,5 @@
 [
   { "file": "SKILL.md", "triggers": ["Redis","内存缓存","缓存选型"] },
+  { "file": "references/local-redis.md", "triggers": ["本地 Redis","本地的 Redis","Redis 本地","本机 Redis","Redis 容器","Redis Docker","Docker Redis","Docker 搭建 Redis","搭建 Redis","启动 Redis","Redis 联调","Redis 调试","local Redis"] },
   { "file": "references/cache-resilience.md", "triggers": ["缓存击穿","缓存雪崩","缓存穿透","热点查询","缓存热点","缓存一致性","缓存回源","热点键","写后失效","缓存旧数据","共享缓存"] }
 ]

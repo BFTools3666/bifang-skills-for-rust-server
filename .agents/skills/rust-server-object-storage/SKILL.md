@@ -1,9 +1,11 @@
 ---
 name: rust-server-object-storage
-description: 为 Rust Server 用 OpenDAL 接入本地或云端对象存储，处理授权域内的对象读写、删除和部署验收。
+description: 为 Rust Server 用 OpenDAL 接入本地或云端对象存储，用 Docker 启动本地阿里云 OSS 模拟器，处理授权域内的对象读写、删除和部署验收。
 ---
 
 # Rust Server 对象存储
+
+本地联调阿里云 OSS 时优先复用 [Docker 模拟器与 Rustls 接线指南](references/local-oss.md) 和[独立启动脚本](scripts/setup-local-oss.mjs)。需要验证云端权限或签名时，另用获准的隔离测试桶。
 
 1. 核对服务成员的 `serverStorage` 选型和 `storage-local`、`storage-s3`、`storage-aliyun` 或 `storage-cos` feature。新项目默认使用本地存储，目录默认为 `data/storage`。启动阶段用 `ObjectStorage::from_settings(&settings)` 建立并复用 OpenDAL `Operator`，由所选服务实现文件系统或云存储协议。用实际对象操作验证本地目录可写或云端目标桶的权限和连通性。 [基础设施指南](../rust-server-adapter/references/infrastructure.md#数据库缓存与对象存储) · [OpenDAL](https://docs.rs/crate/opendal/latest)
 2. 从 `Extension<object_storage::ObjectStorage>` 取得客户端。通过真实鉴权上下文确定单段 `scope`，在该作用域内使用相对 `key` 调用 `put`、`get`、`delete`。`scope` 最长 128 字节，完整的 `scope/key` 最长 1023 字节。每段只允许 ASCII 字母、数字、点、下划线和连字符，拒绝空段、`.` 和 `..`。上传下载路由及授权由业务实现。写入会替换同键对象，覆盖敏感场景用唯一键或业务版本控制。
