@@ -1,0 +1,3 @@
+[
+  { "file": "references/linux-elf.md", "triggers": ["ELF 去符号","ELF 剥离符号","Linux 去符号","ELF 动态链接验收","归档副本去符号","readelf","strip ELF symbols","stripped ELF","ELF symbol stripping","ELF dynamic linking","ELF 符号剥离","ELF strip"] }
+]

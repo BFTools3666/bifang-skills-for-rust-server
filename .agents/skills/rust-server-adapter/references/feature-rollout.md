@@ -7,4 +7,4 @@
 - 每次扩大灰度范围前核对目标人群、版本组合、观察窗口、暂停与回退阈值。在真实代理或部署工具上限制试用范围，观察服务延迟、错误和业务成功率。将功能分组与服务版本作为有界诊断维度。 [服务可观测性](../../rust-server-logging/references/service-observability.md)
 - 回退应用或关闭开关后，受影响数据和异步任务仍按合同恢复。数据库先完成能支持新旧应用的兼容变更，再清理旧结构。验证启用与关闭两条路径、默认值、新旧实例并行、开关分组一致及实际回退后的数据。 [查询与在线迁移](../../rust-server-persistence/references/query-and-migration.md)
 
-学习案例 `observability-03-feature-flags`、`observability-04-canary-release` 展示分组与流量切换。生产证据来自目标环境实际流量、指标、数据和回退结果。
+本地分组与流量切换演示不能替代上线验收；生产证据须来自目标环境实际流量、指标、数据和回退结果。

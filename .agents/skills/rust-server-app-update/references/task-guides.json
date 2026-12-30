@@ -1,3 +1,4 @@
 [
-  { "file": "SKILL.md", "triggers": ["应用更新", "应用升级", "升级逻辑", "首发整包", "整包更新", "强制更新", "强更", "整包升级", "整包上传", "OTA", "更新清单", "更新响应", "强制升级", "安装包上传", "首次上传", "上传目录", "更新签名", "升级网关", "公开验证材料", "公钥", "验签", "update-verification"] }
+  { "file": "SKILL.md", "triggers": ["应用更新", "应用升级", "升级逻辑", "首发整包", "整包更新", "强制更新", "强更", "整包升级", "整包上传", "OTA", "更新清单", "更新响应", "强制升级", "安装包上传", "首次上传", "上传目录", "更新签名", "升级网关", "公开验证材料", "公钥", "验签", "update-verification"] },
+  { "file": "references/ota-distribution.md", "triggers": ["OTA 分发策略", "OTA 宿主筛选", "强更候选优先级", "增量签发前回放", "OTA host filtering", "mandatory installer precedence", "OTA delta replay"] }
 ]

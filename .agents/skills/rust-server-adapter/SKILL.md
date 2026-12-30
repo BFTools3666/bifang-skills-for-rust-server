@@ -9,6 +9,8 @@ description: 创建、接入或维护毕方 Harness 的 Axum/Tokio HTTP 服务�
 
 创建时按 [基础设施与配置](references/infrastructure.md) 选择数据库、推送协议、缓存和对象存储。默认启用 SQLite、GraphQL 查询、进程内缓存、本地对象存储及控制台和轮转文件日志。WebSocket、SSE、GraphQL Subscription 可多选。开启高级配置后确认 gRPC 和消息队列。将确认的非敏感参数写入环境变量样例，凭据由部署进程注入。推送与 Scalar 的业务验收见 [HTTP 协议与 API 文档](references/http-protocols.md)。
 
+探测内容长度时见 [HEAD 响应与表示长度](references/head-content-length.md)。
+
 按任务读取 [关系型数据库](../rust-server-persistence/SKILL.md)、[MongoDB](../rust-server-mongodb/SKILL.md)、[缓存](../rust-server-cache/SKILL.md)、[消息队列](../rust-server-message-queue/SKILL.md)、[对象存储](../rust-server-object-storage/SKILL.md)、[gRPC](../rust-server-grpc/SKILL.md)、[结构化日志](../rust-server-logging/SKILL.md)、[HTTP 中间件](../rust-server-http-middleware/SKILL.md) 对应的专项 Skill。
 
 先读 [服务开发与接入](references/downstream.md)，按实际需求从 [业务场景与验收](references/business-scenarios.md) 选择规则。Rust HTTP API 文档界面统一使用 Scalar，新项目默认提供 `/docs` 和 `/openapi.json`。既有项目接入 Scalar 时沿用已有的 OpenAPI 生成方式、合同入口与访问控制。修改接口或数据语义前，确认调用者、权限、请求与响应、错误和迁移影响，按 [API 契约与客户端兼容](references/http-protocols.md#api-契约与客户端兼容) 同步 OpenAPI 与适用的 GraphQL SDL。

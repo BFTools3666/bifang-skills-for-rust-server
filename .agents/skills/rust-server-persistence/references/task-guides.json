@@ -10,5 +10,6 @@
   {
     "file": "references/query-efficiency.md",
     "triggers": ["T02", "大数据量", "性能优化", "数据处理与资源效率", "大量数据", "内存上涨", "内存占用", "资源效率", "重复聚合", "取消计算", "长列表性能"]
-  }
+  },
+  { "file": "references/schema-parity.md", "triggers": ["数据库设计","表结构设计","数据库建模","建库路径","建库一致性","结构漂移","种子数据","内置数据升级","重建表","表重建","database design","schema parity","schema drift","seed data"], "topics": ["建表"] }
 ]

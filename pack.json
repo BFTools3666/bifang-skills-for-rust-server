@@ -9,7 +9,7 @@
     {
       "id": "rust-server.adapter",
       "title": "Rust HTTP 服务项目适配器",
-      "keywords": ["Rust Server", "Rust 技术标准", "Rust 事实标准", "Rust Server 技术栈", "TLS", "Rustls", "Axum", "Tokio", "Jiff", "后端服务", "REST API", "服务端", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送", "客户端兼容", "API 版本化", "健康探针", "就绪检查", "优雅停机", "模块化单体", "微服务", "服务发现", "网关", "服务身份", "功能开关", "灰度发布", "运行配置", "配置热更新", "生产密钥轮换", "批量 API", "批量查询"],
+      "keywords": ["Rust Server", "Rust 技术标准", "Rust 事实标准", "Rust Server 技术栈", "TLS", "Rustls", "Axum", "Tokio", "Jiff", "后端服务", "REST API", "服务端", "Scalar", "OpenAPI", "API 文档", "WebSocket", "SSE", "服务端推送", "客户端兼容", "API 版本化", "健康探针", "就绪检查", "优雅停机", "模块化单体", "微服务", "服务发现", "网关", "服务身份", "功能开关", "灰度发布", "运行配置", "配置热更新", "生产密钥轮换", "批量 API", "批量查询", "HEAD 无响应体如何读取 Content-Length", "HEAD response length", "HEAD Content-Length", "HEAD 请求长度", "HEAD 响应长度", "HEAD 表示长度", "reqwest HEAD", "HEAD 长度为 0", "HEAD response body", "Content-Length for HEAD", "Content-Length in HEAD"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-adapter/SKILL.md",
       "creationForm": "references/creation-form.json",
@@ -71,7 +71,7 @@
     {
       "id": "rust-server.persistence",
       "title": "Rust SeaORM 持久化与数据库迁移",
-      "keywords": ["SeaORM", "Entity", "SeaQuery", "ORM", "SQLx", "数据库", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储", "幂等性", "重复提交", "并发写入", "游标分页", "在线迁移", "备份还原", "PITR", "灾难恢复", "账期", "金额精度", "数据生命周期", "T04", "SQL 绑定类型", "参数类型", "整数宽度", "预编译语句", "T02", "大数据量", "查询成本", "数据库偶发参数类型错误"],
+      "keywords": ["SeaORM", "Entity", "SeaQuery", "ORM", "SQLx", "数据库", "SQLite", "PostgreSQL", "MySQL", "数据库迁移", "仓储", "幂等性", "重复提交", "并发写入", "游标分页", "在线迁移", "备份还原", "PITR", "灾难恢复", "账期", "金额精度", "数据生命周期", "T04", "SQL 绑定类型", "参数类型", "整数宽度", "预编译语句", "T02", "大数据量", "查询成本", "数据库偶发参数类型错误", "数据库设计", "表结构设计", "数据库建模", "建库路径", "建库一致性", "结构漂移", "种子数据", "内置数据升级", "重建表", "表重建", "database design", "schema parity", "schema drift", "seed data", "建表"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-persistence/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -87,7 +87,7 @@
     {
       "id": "rust-server.cache",
       "title": "Rust Server 内存与 Redis 缓存",
-      "keywords": ["缓存", "Redis", "本地 Redis", "Docker Compose", "Docker 搭建 Redis", "内存缓存", "LRU", "TTL", "缓存击穿", "缓存回源", "缓存一致性"],
+      "keywords": ["缓存", "Redis", "本地 Redis", "Docker Compose", "Docker 搭建 Redis", "内存缓存", "LRU", "TTL", "缓存击穿", "缓存回源", "缓存一致性", "慢查询晚回填覆盖新版本", "stale cache fill", "缓存回填时怎样计算剩余 TTL", "remaining cache TTL", "缓存版本回填", "旧查询回填", "缓存重连后读到旧值", "缓存剩余有效期", "回填 TTL", "cache versioning", "cache TTL on write", "Redis 请求内共享超时预算", "per-request cache budget", "MGET 部分命中怎么批量回填", "partial cache hits", "缓存命中率分母怎么算", "cache hit ratio denominator", "缓存请求预算", "Redis 超时预算", "MGET 部分未命中", "批量缓存回填", "缓存命中率", "cache I/O budget", "MGET partial hits", "cache hit rate", "大值缓存分片清单缺片", "cache chunk manifest", "缓存分片清单", "大值缓存分片", "cache chunking", "chunked cache", "缓存回填覆盖", "旧值回填", "late cache fill", "缓存回填续期", "cache TTL from sample time", "缓存回填过期", "Redis 重连后旧值", "Redis timeout budget", "MGET 部分缺失", "缓存部分命中", "缓存命中统计", "缓存分片缺失", "缓存缺片", "缓存分片校验", "Redis 大值分片", "missing cache chunk", "服务端缓存", "服务端读缓存", "server-side cache", "缓存回填竞态", "缓存 TTL 续期", "Redis 共享 I/O 预算", "Redis 缓存分片", "服务端缓存设计", "Redis 缓存设计", "读缓存设计", "统计缓存", "统计读缓存", "分页缓存", "缓存失效范围", "跨天缓存", "aggregate cache", "cache invalidation scope", "paginated cache", "server cache design", "缓存设计", "cache design"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-cache/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -103,7 +103,7 @@
     {
       "id": "rust-server.object-storage",
       "title": "Rust Server 对象存储",
-      "keywords": ["对象存储", "本地目录", "本地对象存储", "S3", "MinIO", "阿里云 OSS", "本地 OSS", "OSS 模拟器", "OSS 兼容服务", "Docker 搭建 OSS", "oss-emulator", "Docker Compose", "腾讯云 COS", "OpenDAL", "断点续传", "分片上传", "大文件直传"],
+      "keywords": ["对象存储", "本地目录", "本地对象存储", "S3", "MinIO", "阿里云 OSS", "本地 OSS", "OSS 模拟器", "OSS 兼容服务", "Docker 搭建 OSS", "oss-emulator", "Docker Compose", "腾讯云 COS", "OpenDAL", "断点续传", "分片上传", "大文件直传", "OSS 模式", "私有 OSS", "接入 OSS", "OSS 接入", "对象存储设计", "私有对象存储", "对象存储去重", "内容寻址", "对象防覆盖", "private object storage", "content-addressed storage", "OSS", "附件迁移", "迁移附件", "迁入 OSS", "OSS 迁移", "对象存储迁移", "切换附件引用", "版本化资源部署", "静态资源清单", "attachment migration", "versioned assets", "OSS 直连", "OSS 直下", "OSS 直链", "OSS 下载", "预签名下载", "下载预签名", "签名下载", "STS 下载", "临时下载地址", "下载代理回退", "presigned download", "signed download URL", "download fallback"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-object-storage/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -135,7 +135,7 @@
     {
       "id": "rust-server.file-operations",
       "title": "Rust 服务端文件操作",
-      "keywords": ["上传下载", "导入导出", "文件操作", "原子写入", "批量导入", "流式导出"],
+      "keywords": ["上传下载", "导入导出", "文件操作", "原子写入", "批量导入", "流式导出", "定长响应最后一块与流式校验", "定长响应截断", "等长损坏", "truncated HTTP response", "fixed-length response", "响应体截断", "正文截断", "流式内容校验", "流式摘要校验", "truncated response body", "streaming checksum", "same-length corruption", "incomplete HTTP response", "定长正文"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-file-operations/SKILL.md",
       "requires": ["rust-server.adapter", "rust.file-operations"]
@@ -159,7 +159,7 @@
     {
       "id": "rust-server.app-update",
       "title": "Rust 应用更新服务与制品验证",
-      "keywords": ["应用更新", "应用升级", "升级逻辑", "首发整包", "强更", "强制更新", "整包更新", "整包升级", "OTA", "更新签名", "安装包上传", "升级清单", "更新网关"],
+      "keywords": ["应用更新", "应用升级", "升级逻辑", "首发整包", "强更", "强制更新", "整包更新", "整包升级", "OTA", "更新签名", "安装包上传", "升级清单", "更新网关", "OTA 分发策略", "OTA 宿主筛选", "强更候选优先级", "增量签发前回放", "OTA host filtering", "mandatory installer precedence", "OTA delta replay"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-app-update/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -167,7 +167,7 @@
     {
       "id": "rust-server.package",
       "title": "配置并打包 Rust Server",
-      "keywords": ["Rust 服务打包", "发布制品", "生产配置", "健康验收"],
+      "keywords": ["Rust 服务打包", "发布制品", "生产配置", "健康验收", "Linux ELF 去符号后检查动态链接", "ELF 去符号", "strip ELF symbols", "ELF 剥离符号", "ELF 动态链接验收", "归档副本去符号", "stripped ELF", "ELF symbol stripping", "ELF dynamic linking", "ELF 符号剥离", "readelf"],
       "phase": "deliver",
       "skill": ".agents/skills/rust-server-package/SKILL.md",
       "packageForm": "references/package-form.json",

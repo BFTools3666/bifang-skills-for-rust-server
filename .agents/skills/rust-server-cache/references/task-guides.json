@@ -1,5 +1,9 @@
 [
-  { "file": "SKILL.md", "triggers": ["Redis","内存缓存","缓存选型"] },
+  { "file": "SKILL.md", "triggers": ["Redis","内存缓存","缓存选型","服务端缓存","服务端读缓存","server-side cache"] },
   { "file": "references/local-redis.md", "triggers": ["本地 Redis","本地的 Redis","Redis 本地","本机 Redis","Redis 容器","Redis Docker","Docker Redis","Docker 搭建 Redis","搭建 Redis","启动 Redis","Redis 联调","Redis 调试","local Redis"] },
-  { "file": "references/cache-resilience.md", "triggers": ["缓存击穿","缓存雪崩","缓存穿透","热点查询","缓存热点","缓存一致性","缓存回源","热点键","写后失效","缓存旧数据","共享缓存"] }
+  { "file": "references/cache-resilience.md", "triggers": ["缓存击穿","缓存雪崩","缓存穿透","热点查询","缓存热点","缓存一致性","缓存回源","热点键","写后失效","缓存旧数据","共享缓存"] },
+  { "file": "references/cache-freshness.md", "triggers": ["慢查询晚回填","旧查询回填","缓存版本回填","缓存回填覆盖","旧值回填","重连后读到旧值","stale cache fill","late cache fill","cache versioning","缓存回填时","缓存剩余有效期","缓存回填续期","缓存回填竞态","缓存 TTL 续期","回填 TTL","remaining cache TTL","cache TTL on write","cache TTL from sample time","缓存回填过期","缓存剩余 TTL","Redis 重连后旧值"] },
+  { "file": "references/cache-batch-reads.md", "triggers": ["Redis 请求内共享超时预算","Redis 请求预算","Redis 共享 I/O 预算","Redis 超时预算","缓存请求预算","缓存 I/O 预算","per-request cache budget","cache I/O budget","Redis timeout budget","MGET 部分命中","MGET 部分未命中","MGET 部分缺失","MGET 超时","批量缓存回填","缓存部分命中","partial cache hits","partial cache hit","MGET partial hits","缓存命中率","缓存命中统计","cache hit ratio denominator","cache hit rate","cache hit ratio"] },
+  { "file": "references/cache-chunks.md", "triggers": ["缓存分片清单","大值缓存分片","缓存分片缺失","缓存缺片","缓存分片校验","Redis 大值分片","Redis 缓存分片","cache chunk manifest","cache chunking","chunked cache","missing cache chunk"] },
+  { "file": "references/cache-design.md", "triggers": ["服务端缓存设计","Redis 缓存设计","读缓存设计","统计缓存","统计读缓存","分页缓存","缓存失效范围","跨天缓存","aggregate cache","cache invalidation scope","paginated cache","server cache design"], "topics": ["缓存设计","cache design"] }
 ]

@@ -1,4 +1,5 @@
 [
   { "file": "SKILL.md", "triggers": ["文件上传","文件下载","文件操作","文件读写","上传覆盖"] },
-  { "file": "references/batch-file-workflows.md", "triggers": ["文件导入","文件导出","流式导出","流式下载","导出报表","大表导出","异步导入","异步导出","批量导入","批量导出","导入失败行","导入一半","导入部分成功","导出到一半","导出快照","导出文件过期","CSV 导入","CSV 导出","Excel 导入","Excel 导出"] }
+  { "file": "references/batch-file-workflows.md", "triggers": ["文件导入","文件导出","流式导出","流式下载","导出报表","大表导出","异步导入","异步导出","批量导入","批量导出","导入失败行","导入一半","导入部分成功","导出到一半","导出快照","导出文件过期","CSV 导入","CSV 导出","Excel 导入","Excel 导出"] },
+  { "file": "references/response-integrity.md", "triggers": ["定长响应","响应体截断","正文截断","等长损坏","流式内容校验","流式摘要校验","truncated HTTP response","truncated response body","fixed-length response","streaming checksum","same-length corruption","incomplete HTTP response","流式校验","定长正文"] }
 ]
