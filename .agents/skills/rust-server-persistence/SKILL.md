@@ -5,6 +5,8 @@ description: 为 Rust HTTP 服务用 SeaORM Entity 和 SeaQuery 接入 SQLite、
 
 # 实施 Rust 关系型持久化
 
+设计表结构或维护种子数据时，按[数据库设计与建库路径一致性](references/schema-parity.md)核对实体、空库与旧库的约束和默认数据。
+
 大数据量、批量查询和资源压力查[查询成本与一致性](references/query-efficiency.md)。
 
 参数绑定、连接复用和数值边界按[语句类型一致性](references/bind-types.md)核查。

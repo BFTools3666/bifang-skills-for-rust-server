@@ -7,5 +7,6 @@
   { "file": "references/feature-rollout.md", "triggers": ["灰度发布","金丝雀","白名单灰度","功能开关","特性开关","试用功能","分批上线","商户试用","先给一部分用户","新功能试用"] },
   { "file": "references/infrastructure.md", "triggers": ["环境变量","启动配置","密钥注入","环境配置","基础设施选型"] },
   { "file": "references/runtime-configuration.md", "triggers": ["配置分层","配置优先级","配置覆盖优先级","运行配置","配置热更新","配置热重载","配置热加载","修改配置后不需要重启","最后有效配置","凭据轮换","密钥轮换","轮换生产密钥","配置覆盖","密钥泄漏","密钥注入","凭据注入"] },
-  { "file": "references/batch-api.md", "triggers": ["批量 API","批量接口","批量读取","批量查询","批量写入","批量更新","批量操作","请求内查询合并","一次查询多个订单","一次查多个订单","只重试失败项","逐项结果","批次部分成功","N+1 查询","batch API"] }
+  { "file": "references/batch-api.md", "triggers": ["批量 API","批量接口","批量读取","批量查询","批量写入","批量更新","批量操作","请求内查询合并","一次查询多个订单","一次查多个订单","只重试失败项","逐项结果","批次部分成功","N+1 查询","batch API"] },
+  { "file": "references/head-content-length.md", "triggers": ["HTTP HEAD","reqwest HEAD","HEAD 长度为 0","HEAD 无响应体","HEAD 响应","HEAD 请求","HEAD 表示长度","HEAD 的 Content-Length","HEAD Content-Length","HEAD response length","HEAD response body","Content-Length on HEAD","Content-Length for HEAD","Content-Length in HEAD"] }
 ]

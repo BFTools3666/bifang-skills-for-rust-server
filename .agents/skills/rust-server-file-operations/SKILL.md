@@ -16,3 +16,5 @@ description: 为 Rust HTTP 服务接入实际文件导入、导出和读写操�
 直接写本地文件时，用现有异步文件系统入口的 `create_dir_all` 准备已授权的暂存或落盘父目录。使用本地 OpenDAL 时，复用它在首次写入时创建对象父目录的行为，并按项目约定核对目录权限。 [上传文件的存储目录](https://github.com/BFTools3666/bifang-harness/blob/main/WORKFLOWS.md#上传文件的存储目录)
 
 批量导入和长时间导出按业务定义部分失败、可续跑进度、数据快照、传输上限和成品权限。 [批量导入与流式导出](references/batch-file-workflows.md)
+
+中转或读取定长响应时，检查[正文截断、等长损坏和流式校验](references/response-integrity.md)。

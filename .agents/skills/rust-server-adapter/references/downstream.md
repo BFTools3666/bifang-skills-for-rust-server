@@ -31,7 +31,7 @@ GraphQL 查询默认启用。创建时可选择 WebSocket、SSE 或 GraphQL Subs
 - GraphQL Subscription 在 `/graphql/ws` 使用 `graphql-transport-ws`，可用 `subscription { health { status version } }` 检查服务端事件。
 - gRPC 在 `BIFANG_GRPC_LISTEN_ADDR`（默认 `127.0.0.1:50051`）提供标准 `grpc.health.v1.Health/Watch` 服务端流。
 
-扩展协议或修改接口时，按 [HTTP 协议、API 文档与兼容](http-protocols.md) 核对身份、连接结束、代理传输及已有客户端。
+扩展协议或修改接口时，按 [HTTP 协议、API 文档与兼容](http-protocols.md) 核对身份、连接结束、代理传输及已有客户端。探测内容长度时见 [HEAD 响应与表示长度](head-content-length.md)。
 
 为客户端接线时，使用当前阶段的 API 地址，明确反向代理、TLS 与浏览器跨域约定。启动失败应返回可定位的错误。对接实例编排、运行依赖、长连接或后台任务时，按 [健康探针与有界停机](service-lifecycle.md) 验证就绪与退出行为。
 
