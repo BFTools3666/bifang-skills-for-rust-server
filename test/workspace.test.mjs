@@ -49,7 +49,7 @@ test('Rust Server 创建仅按所选基础设施写入对应依赖与脚手架�
   const root = path.join(parent, 'sqlite');
   const result = initialize({
     root, identity, options: { serverDatabase: 'sqlite' },
-    backendClients: [{ id: 'tauri.adapter', targetPlatforms: ['macos'] }, { id: 'nsh.adapter', targetPlatforms: ['web'] }],
+    backendClients: [{ id: 'nsh.adapter', targetPlatforms: ['web'] }],
   });
   assert.equal(result.serverDatabase, 'sqlite');
   assert.equal(result.packageName, 'sqlite_demo_server');
@@ -64,7 +64,7 @@ test('Rust Server 创建仅按所选基础设施写入对应依赖与脚手架�
   assert.match(read(root, 'Cargo.toml'), /^opendal\s*=/mu);
   assert.doesNotMatch(read(root, 'Cargo.toml'), /^(?:krafka|rdkafka|rocketmq-|mongodb|redis)\b/mu);
   assert.match(read(root, 'server/src/main.rs'), /router\.layer\(axum::Extension\(sqlite::connect\(\)\.await\?\)\)/u);
-  assert.match(read(root, 'server/src/http_baseline.rs'), /http:\/\/localhost:1420/u);
+  assert.match(read(root, 'server/src/http_baseline.rs'), /http:\/\/localhost:5173/u);
   assert.match(read(root, 'server/src/http_baseline.rs'), /http:\/\/127\.0\.0\.1:8790/u);
   assert.equal(existsSync(path.join(root, 'server/data')), false);
 });

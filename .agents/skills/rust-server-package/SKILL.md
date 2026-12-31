@@ -5,7 +5,7 @@ description: 从已确认的源码标签或提交生成 Rust Server 本机架构
 
 # 打包 Rust Server
 
-从 Harness 的 `form package` 读取当前宿主可用目标，再用 `build` 预览并按摘要执行。按标签打包使用 `--tag <Tag> --stage <test|beta|release> --capability rust-server.package --target <目标>`。按指定提交打包使用 `--commit <SHA> --stage release --local rust-server.package --target <目标>`。Workspace 场景另外选择对应成员。
+从 Harness 的 `form package` 读取[打包表单](references/package-form.json)中当前宿主可用的目标，再用 `build` 预览并按摘要执行。按标签打包使用 `--tag <Tag> --stage <test|beta|release> --capability rust-server.package --target <目标>`。按指定提交打包使用 `--commit <SHA> --stage release --local rust-server.package --target <目标>`。Workspace 场景另外选择对应成员。
 
 使用当前宿主的 Rust 目标三元组构建发布二进制，按工作区的 Cargo 锁文件策略执行。包内含服务二进制和 `server.env.example`。打包入口支持最大 128 MiB 的单个二进制。从 ZIP 副本解出二进制，通过进程环境传入 `BIFANG_LISTEN_ADDR=127.0.0.1:0`，再从服务启动日志获取临时端口。两个健康探针的 HTTP 200 JSON 都须包含 `status: "ok"` 与所选源码版本。验收使用临时目录和无凭据的进程环境。新版模板选用外部依赖时，归档副本在隔离的回环端口装配两个健康探针。归档检查覆盖二进制启动和版本。外部依赖联通和生产配置按部署环境另外验证。
 

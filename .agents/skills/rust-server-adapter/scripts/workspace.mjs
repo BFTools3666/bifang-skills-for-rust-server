@@ -76,7 +76,6 @@ function pruneModules(source, file, files) {
 function developmentCorsOrigins(backendClients = []) {
   const origins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
   for (const client of backendClients) {
-    if (client?.id === 'tauri.adapter') origins.push('http://localhost:1420', 'http://127.0.0.1:1420');
     if (client?.id === 'nsh.adapter' && Array.isArray(client.targetPlatforms) && client.targetPlatforms.includes('web')) {
       origins.push('http://127.0.0.1:8790', 'http://localhost:8790');
     }
