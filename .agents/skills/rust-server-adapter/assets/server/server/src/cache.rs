@@ -4,7 +4,9 @@
 use std::io;
 use std::time::Duration;
 #[cfg(feature = "cache-memory")]
-use std::{collections::VecDeque, sync::Mutex, time::Instant};
+use std::{collections::VecDeque, sync::Mutex};
+#[cfg(feature = "cache-memory")]
+use tokio::time::Instant;
 
 #[cfg(feature = "cache-redis")]
 use crate::settings::Settings;
@@ -214,7 +216,7 @@ fn validate_key(key: &str) -> Result<(), CacheError> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn bounded_memory_cache_keeps_recent_entries_and_honors_expiration() {
         let cache = Cache::memory();
         let ttl = Duration::from_secs(60);
@@ -227,17 +229,10 @@ mod tests {
         cache.delete("0").await.unwrap();
         assert_eq!(cache.get("0").await.unwrap(), None);
 
-        #[cfg(not(feature = "cache-redis"))]
-        let Backend::Memory(entries) = &cache.backend;
-        #[cfg(feature = "cache-redis")]
-        let Backend::Memory(entries) = &cache.backend else {
-            unreachable!("test uses the memory backend");
-        };
-        entries.lock().unwrap().push_back(Entry {
-            key: "expired".to_owned(),
-            value: b"old".to_vec(),
-            expires: Instant::now(),
-        });
-        assert_eq!(cache.get("expired").await.unwrap(), None);
+        let tick = Duration::from_millis(1);
+        tokio::time::advance(ttl - tick).await;
+        assert_eq!(cache.get("new").await.unwrap(), Some(b"new".to_vec()));
+        tokio::time::advance(tick).await;
+        assert_eq!(cache.get("new").await.unwrap(), None);
     }
 }

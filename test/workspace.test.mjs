@@ -79,7 +79,7 @@ test('relational databases use SeaORM drivers and Kafka selects Rustls even with
     const member = read(root, 'server/Cargo.toml');
     assert.match(workspace, /^sea-orm = .*default-features = false.*"macros"/mu);
     assert.doesNotMatch(workspace + member, /^(?:sqlx|sea-query|rdkafka|openssl|native-tls)\s*=|ssl-vendored/mu);
-    assert.match(workspace, /^krafka = .*default-features = false.*"rustls-aws-lc-rs"/mu);
+    assert.match(workspace, /^krafka = .*default-features = false.*"aws-lc-rs", "native-tls-roots"/mu);
     assert.match(workspace, /^rustls = /mu);
     assert.match(member, /^mq-kafka = .*"dep:krafka".*"provider-tls"/mu);
     assert.match(member, /^provider-tls = \["dep:rustls"\]/mu);
@@ -192,6 +192,12 @@ test('Rust Server enables selected infrastructure providers and installs their r
     assert.ok(read(root, 'server/src/message_queue.rs').includes('mod ' + options.serverMq + ';'));
     assert.equal(result.serverMq, options.serverMq);
     assert.deepEqual(defaultFeatures(root), features);
+    const manifest = read(root, 'server/Cargo.toml');
+    assert.equal(manifest.includes('"test-util"'), features.includes('cache-memory'));
+    if (features.includes('cache-memory')) {
+      assert.match(manifest, /^cache-memory = .*"tokio\/time"/mu);
+      assert.match(manifest, /^\[dev-dependencies\]\ntokio = .*"test-util"/mu);
+    }
     assert.ok(read(root, 'server/src/http_baseline.rs').includes('const LOG_OUTPUT: &str = "' + (options.serverLog ?? 'both') + '";'));
     assert.match(read(root, 'server/INFRASTRUCTURE.md'), /BIFANG_MQ_ADDRESS/u);
     assert.deepEqual(readdirSync(path.join(root, 'server/src/message_queue')), [options.serverMq + '.rs']);

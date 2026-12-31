@@ -3,6 +3,7 @@
 mod account;
 pub mod entity;
 mod migration;
+mod profile;
 #[cfg(feature = "smtp")]
 mod smtp;
 mod team;
@@ -72,6 +73,7 @@ pub fn router(
 
     Ok(Router::new()
         .merge(account::routes())
+        .merge(profile::routes())
         .merge(team::routes())
         .merge(verification::routes())
         .layer(SetResponseHeaderLayer::overriding(

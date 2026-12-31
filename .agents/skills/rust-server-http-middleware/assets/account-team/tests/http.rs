@@ -236,7 +236,7 @@ async fn account_refresh_logout_and_reset_use_current_durable_state() {
             if active {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            tokio::task::yield_now().await;
         }
     })
     .await
