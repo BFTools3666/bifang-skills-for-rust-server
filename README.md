@@ -89,4 +89,4 @@ curl -fsS http://127.0.0.1:8080/api/v1/system/health-check
 
 ## 来源
 
-能力划分与 Harness 接线参考 [Go Server Skills](https://github.com/BFTools3666/bifang-skills-for-go-server/tree/330e5f11c4f796241a8a629bf24147925bfe602a)。[pack.json](pack.json) 登记本包的能力、依赖和 hook。
+[pack.json](pack.json) 登记本包的能力、依赖和 hook。
