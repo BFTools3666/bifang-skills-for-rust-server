@@ -116,6 +116,7 @@ function pruneServerCargo(source, enabledSet, activeDeps) {
       const match = /^([A-Za-z0-9_-]+)(?:\.workspace)?[ \t]*=/u.exec(trimmed);
       if (match && !activeDeps.has(match[1])) return null;
     }
+    if (section === '[dev-dependencies]' && trimmed.startsWith('tokio =') && !enabledSet.has('cache-memory')) return null;
     return line;
   }).filter(line => line !== null).join('\n');
 }

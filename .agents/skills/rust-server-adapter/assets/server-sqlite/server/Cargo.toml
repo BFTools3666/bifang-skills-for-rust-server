@@ -18,7 +18,7 @@ grpc = ["dep:tonic", "dep:tonic-health", "dep:tokio-stream", "tokio-stream/net",
 postgres = ["sea-orm/sqlx-postgres", "sea-orm/runtime-tokio-rustls", "sea-orm-migration/sqlx-postgres", "sea-orm-migration/runtime-tokio-rustls", "provider-tls"]
 mysql = ["sea-orm/sqlx-mysql", "sea-orm/runtime-tokio-rustls", "sea-orm-migration/sqlx-mysql", "sea-orm-migration/runtime-tokio-rustls", "provider-tls"]
 mongo = ["dep:mongodb", "provider-tls"]
-cache-memory = ["dep:thiserror"]
+cache-memory = ["dep:thiserror", "tokio/time"]
 cache-redis = ["dep:redis", "dep:thiserror", "tokio/time", "provider-tls"]
 mq-rabbitmq = ["dep:lapin", "dep:futures-util", "tokio/time", "tokio/sync", "provider-tls"]
 mq-kafka = ["dep:krafka", "tokio/time", "tokio/sync", "provider-tls"]
@@ -73,6 +73,7 @@ utoipa-axum.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 
 # rust-embed is not referenced directly: it enables debug-embed on Scalar's rust-embed.

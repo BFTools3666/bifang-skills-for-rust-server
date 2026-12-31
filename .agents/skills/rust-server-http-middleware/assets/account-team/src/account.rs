@@ -12,7 +12,7 @@ use axum::{
     extract::{FromRequestParts, State},
     http::{HeaderMap, header::AUTHORIZATION, request::Parts},
     response::Response,
-    routing::{get, post, put},
+    routing::{post, put},
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use sea_orm::sea_query::{Expr, ExprTrait, Query};
@@ -26,9 +26,9 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{
-    ApiError, ApiJson, AppState, begin_immediate, created,
+    ApiError, ApiJson, AppState, begin_immediate,
     entity::{account_sessions, accounts},
-    no_content, ok, team, unix_now,
+    no_content, ok, unix_now,
     verification::{Purpose, consume, normalize_email},
 };
 
@@ -203,7 +203,7 @@ struct TokenPair {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Account {
+pub(crate) struct Account {
     id: String,
     username: String,
     email: String,
@@ -230,7 +230,7 @@ impl From<accounts::Model> for Account {
     }
 }
 
-async fn load_account(db: &impl ConnectionTrait, id: &str) -> Result<Account, ApiError> {
+pub(crate) async fn load_account(db: &impl ConnectionTrait, id: &str) -> Result<Account, ApiError> {
     accounts::Entity::find_by_id(id)
         .one(db)
         .await?
@@ -244,17 +244,6 @@ fn current_account(id: &str, version: i64) -> Condition {
         .add(accounts::Column::Id.eq(id))
         .add(accounts::Column::Enabled.eq(true))
         .add(accounts::Column::TokenVersion.eq(version))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Register {
-    email: String,
-    password: String,
-    code: String,
-    username: Option<String>,
-    nickname: Option<String>,
-    code_type: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -287,69 +276,11 @@ struct ResetPassword {
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(refresh))
-        .route("/api/v1/auth/profile", get(profile))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/password", put(change_password))
         .route("/api/v1/auth/password/reset", post(reset_password))
-}
-
-async fn register(
-    State(state): State<AppState>,
-    ApiJson(request): ApiJson<Register>,
-) -> Result<Response, ApiError> {
-    if request
-        .code_type
-        .as_deref()
-        .is_some_and(|kind| kind != "email")
-    {
-        return Err(ApiError::BadRequest);
-    }
-    let email = normalize_email(&request.email)?;
-    let id = Uuid::new_v4();
-    let default_username = format!("user_{}", id.simple());
-    let id = id.to_string();
-    let username = request
-        .username
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .unwrap_or(&default_username);
-    if username.len() > 40
-        || !username
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-    {
-        return Err(ApiError::BadRequest);
-    }
-    let display_name = request
-        .nickname
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .unwrap_or(username);
-    if display_name.chars().count() > 64 || display_name.chars().any(char::is_control) {
-        return Err(ApiError::BadRequest);
-    }
-    let password_hash = hash_password(request.password).await?;
-    let tx = begin_immediate(&state.db).await?;
-    let tx = verify_code(tx, &state, &email, Purpose::Register, &request.code).await?;
-    accounts::Entity::insert(accounts::ActiveModel {
-        id: Set(id.clone()),
-        username: Set(username.to_owned()),
-        email: Set(email),
-        display_name: Set(display_name.to_owned()),
-        password_hash: Set(password_hash),
-        ..Default::default()
-    })
-    .exec_without_returning(&tx)
-    .await?;
-    team::create_personal_team(&tx, &id, display_name).await?;
-    let account = load_account(&tx, &id).await?;
-    tx.commit().await?;
-    Ok(created(account))
 }
 
 async fn login(
@@ -542,12 +473,6 @@ pub async fn authenticate_request(
     })
 }
 
-async fn profile(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
-    let account = load_account(&state.db, session.account_id()).await?;
-    let org = team::personal_team(&state.db, session.account_id()).await?;
-    Ok(ok(json!({"account": account, "org": org})))
-}
-
 async fn logout(
     State(state): State<AppState>,
     Session(claims): Session,
@@ -636,7 +561,7 @@ fn replace_password(password_hash: String) -> sea_orm::UpdateMany<accounts::Enti
         .col_expr(accounts::Column::UpdatedAt, unix_now())
 }
 
-async fn verify_code(
+pub(crate) async fn verify_code(
     tx: DatabaseTransaction,
     state: &AppState,
     email: &str,
@@ -662,7 +587,7 @@ async fn clear_sessions(tx: &DatabaseTransaction, account_id: &str) -> Result<()
     Ok(())
 }
 
-async fn hash_password(password: String) -> Result<String, ApiError> {
+pub(crate) async fn hash_password(password: String) -> Result<String, ApiError> {
     if !(MIN_PASSWORD_BYTES..=MAX_PASSWORD_BYTES).contains(&password.len()) {
         return Err(ApiError::BadRequest);
     }
