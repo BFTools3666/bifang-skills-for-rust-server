@@ -11,7 +11,7 @@ description: 在 Rust 服务的 Axum 路由、配置和存储入口实现应用�
 
 按首发整包的协议校验查询，区分安装的宿主与正在运行的构建。按应用、渠道、平台和架构限定候选。OTA 要求取自已验签制品，按请求逐一核对运行时、模块和组件。允许按摘要缓存制品要求，不能跨宿主复用决策。强更发布前验证每个目标都有可执行的升级路径。发布与撤回同步更新制品和策略的可见性，防止缓存继续返回已撤回的更新。
 
-按 [OTA 分发策略与宿主筛选](references/ota-distribution.md) 按当前宿主协议逐目标筛选候选、核对强更候选优先级和历史构建号，并在签发清单前回放验证增量补丁。
+按 [OTA 分发策略与宿主筛选](references/ota-distribution.md) 逐目标核对候选、强更优先级和历史构建号。制作增量补丁时，按客户端所需的字节表示判断[增量补丁能否复用基线](references/ota-distribution.md#增量补丁复用基线)，签发清单前回放验证。
 
 本地上传存储复用 Rust 服务文件操作的目录创建和暂存入口，并验收首次有权限上传。 [Rust 服务文件操作](https://github.com/BFTools3666/bifang-skills-for-rust-server/blob/main/.agents/skills/rust-server-file-operations/SKILL.md) · [上传文件的存储目录](https://github.com/BFTools3666/bifang-harness/blob/main/WORKFLOWS.md#上传文件的存储目录)
 
