@@ -127,7 +127,7 @@
     {
       "id": "rust-server.http-middleware",
       "title": "Rust Server HTTP 中间件",
-      "keywords": ["Axum 中间件", "Tower HTTP", "CORS", "Request ID", "限流", "错误恢复", "上游超时", "超时预算", "背压", "重试退避", "身份认证", "资源授权", "权限撤销", "会话管理", "用户注册", "JWT", "RBAC", "团队权限", "熔断", "降级", "业务审计", "实时通知", "Webhook", "回调验签", "OIDC", "企业 SSO", "MFA", "租户配额", "通知扇出"],
+      "keywords": ["Axum 中间件", "Tower HTTP", "CORS", "Request ID", "限流", "错误恢复", "上游超时", "超时预算", "背压", "重试退避", "身份认证", "资源授权", "权限撤销", "会话管理", "用户注册", "JWT", "RBAC", "团队权限", "熔断", "降级", "业务审计", "实时通知", "Webhook", "回调验签", "OIDC", "企业 SSO", "MFA", "租户配额", "通知扇出", "请求体分块限流与同句柄回卷", "请求体流式暂存", "request body spooling", "rewind the same file handle"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-http-middleware/SKILL.md",
       "requires": ["rust-server.adapter"]
@@ -159,7 +159,7 @@
     {
       "id": "rust-server.app-update",
       "title": "Rust 应用更新服务与制品验证",
-      "keywords": ["应用更新", "应用升级", "升级逻辑", "首发整包", "强更", "强制更新", "整包更新", "整包升级", "OTA", "更新签名", "安装包上传", "升级清单", "更新网关", "OTA 分发策略", "OTA 宿主筛选", "强更候选优先级", "增量签发前回放", "OTA host filtering", "mandatory installer precedence", "OTA delta replay"],
+      "keywords": ["应用更新", "应用升级", "升级逻辑", "首发整包", "强更", "强制更新", "整包更新", "整包升级", "OTA", "更新签名", "安装包上传", "升级清单", "更新网关", "OTA 分发策略", "OTA 宿主筛选", "强更候选优先级", "增量签发前回放", "OTA host filtering", "mandatory installer precedence", "OTA delta replay", "增量补丁复用基线", "OTA base buffer reuse"],
       "phase": "implement",
       "skill": ".agents/skills/rust-server-app-update/SKILL.md",
       "requires": ["rust-server.adapter"]
